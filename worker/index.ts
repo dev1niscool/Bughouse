@@ -5,6 +5,7 @@ import {
   cleanName,
   createRoom,
   nextWake,
+  rejoin,
   snapshot,
   wake,
   type Command,
@@ -129,7 +130,11 @@ export class GameRoom extends DurableObject<Env> {
         return end(ws, 'This code is in use. Please create a new room.')
       session.guest = guest
       ws.serializeAttachment(session)
-      this.publish(room, created || wake(room, now, computersActive(room, this.participants().online)))
+      const { online } = this.participants()
+      this.publish(
+        room,
+        created || rejoin(room, online, now) || wake(room, now, computersActive(room, online)),
+      )
       return
     }
     if (!room) return end(ws, 'Room expired.')

@@ -1,8 +1,19 @@
 import { useState } from 'react'
-import { Check, ChessKnight, Layers2, LogIn, Plus, SlidersHorizontal, Swords } from 'lucide-react'
+import {
+  Check,
+  ChessKnight,
+  Layers2,
+  LogIn,
+  Plus,
+  SlidersHorizontal,
+  Swords,
+  X,
+  RotateCcw,
+} from 'lucide-react'
 import { defaults, validOptions, type Options } from './game/match'
 import { minutes, parseCode } from './user'
-import { Dialog, Switch } from './ui'
+import { Dialog, Switch, IconButton } from './ui'
+import type { RecentRoom } from './useRoom'
 
 const presets = [
   [60, 0],
@@ -249,7 +260,13 @@ export function Setup({
   change,
   create,
   join,
+  recent,
+  rejoin,
+  dismiss,
 }: {
+  recent?: RecentRoom
+  rejoin: (code: string) => void
+  dismiss: () => void
   options: Options
   change: (o: Options) => void
   create: () => void
@@ -261,6 +278,21 @@ export function Setup({
         <Swords />
         New game
       </h2>
+      {recent && (
+        <div className="recent-room">
+          <button
+            aria-label={recent.inGame ? 'Rejoin game' : 'Rejoin room'}
+            onClick={() => rejoin(recent.code)}
+          >
+            <RotateCcw size={17} />
+            {recent.inGame ? 'Rejoin game' : 'Rejoin room'}
+            <span>{recent.code}</span>
+          </button>
+          <IconButton onClick={dismiss} label="Dismiss rejoin shortcut">
+            <X />
+          </IconButton>
+        </div>
+      )}
       <Controls options={options} change={change} />
       <div className="actions">
         <button className="primary" onClick={create}>

@@ -2199,3 +2199,40 @@ input:disabled {
     transition-duration: 0.01ms !important;
   }
 }
+
+.recent-room {
+  display: flex;
+  grid-column: 1/-1;
+  margin-top: 14px;
+  background: var(--tint);
+  color: var(--accent);
+  border-radius: var(--radius);
+}
+.recent-room > button:first-child {
+  flex: 1;
+  justify-content: flex-start;
+  min-height: 42px;
+  font-size: 14px;
+  padding-left: 12px;
+}
+.recent-room > button:first-child span {
+  margin-left: auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.recent-room .icon-btn {
+  align-self: center;
+  color: inherit;
+}
+.recent-room .icon-btn svg {
+  width: 16px;
+}
+.offline-alert {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 10px;
+  color: var(--danger);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}

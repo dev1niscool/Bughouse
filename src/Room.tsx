@@ -345,6 +345,9 @@ export function Playing({ v, send, leave }: RoomProps) {
   const yours = g.boards
     .map((b, i) => (seatFor(g.options.players, i, b.turn) === v.you ? i : -1))
     .filter((i) => i !== -1)
+  const disconnected = Object.values(v.seats)
+    .filter((s) => !s.online)
+    .map((s) => s.name)
   const draw = v.you && v.draw.includes(v.you)
   const status = !v.you
     ? 'Watching'
@@ -365,6 +368,12 @@ export function Playing({ v, send, leave }: RoomProps) {
         <strong className={yours.length ? 'accent' : ''}>{status}</strong>
         <span>{summary(v.options)}</span>
       </div>
+      {disconnected.length > 0 && (
+        <p role="status" className="offline-alert">
+          <Circle size={8} fill="currentColor" />
+          {disconnected.join(', ')} disconnected. {v.options.seconds > 0 && 'Clocks keep running.'}
+        </p>
+      )}
       <Moves game={g} />
       {v.you ? (
         <>
@@ -372,7 +381,7 @@ export function Playing({ v, send, leave }: RoomProps) {
           <div className="actions">
             {v.draw.length > 0 && (
               <p className="detail">
-                {v.draw.length} {v.draw.length === 1 ? 'player wants' : 'players want'} a draw. A move
+                {v.draw.length} {v.draw.length === 1 ? 'player wants' : 'players want'} a draw. A human move
                 cancels the offer.
               </p>
             )}
@@ -481,7 +490,13 @@ export function Finished({
               <RotateCcw />
               {voted ? 'Cancel rematch' : 'Rematch'}
             </button>
-            {v.rematch.length > 0 && <p className="detail">Waiting for all players to accept.</p>}
+            {v.rematch.length > 0 && (
+              <p className="detail">
+                {Object.values(v.seats).some((p) => !p.online)
+                  ? 'Waiting for players to reconnect.'
+                  : 'Waiting for all players to accept.'}
+              </p>
+            )}
             {v.host && (
               <button className="secondary" onClick={() => send({ type: 'lobby', round: v.round })}>
                 Back to room

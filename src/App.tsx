@@ -307,6 +307,9 @@ export function App() {
         </div>
         {home ? (
           <Setup
+            recent={conn.recent}
+            rejoin={(id) => conn.open(undefined, id)}
+            dismiss={conn.dismissRecent}
             options={options}
             change={change}
             create={() => {

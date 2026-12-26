@@ -1,10 +1,31 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Options } from './game/match'
-import type { Command, View } from './game/room'
+import { roomTTL, type Command, type View } from './game/room'
 import { clickSound, freshCode, parseCode, read, record, save, type Preferences } from './user'
 
 const endpoint = import.meta.env.VITE_ROOMS || 'wss://bughouse-rooms.devinkancherlaawesome-bbc.workers.dev'
 const fromHash = () => (location.hash.startsWith('#room/') ? parseCode(location.hash) : '')
+
+export interface RecentRoom {
+  code: string
+  inGame: boolean
+  expires: number
+}
+
+function recentRoom(): RecentRoom | undefined {
+  const saved = read<RecentRoom | null>('recent', null)
+  if (
+    saved &&
+    typeof saved.code === 'string' &&
+    parseCode(saved.code) === saved.code &&
+    saved.expires > Date.now()
+  )
+    return saved
+}
+
+function forget(code: string) {
+  if (recentRoom()?.code === code) save('recent', null)
+}
 
 function identify(room: string) {
   const id = 'session.' + room
@@ -16,6 +37,7 @@ function identify(room: string) {
 export function useRoom(prefs: Preferences, notice: (s: string) => void) {
   const [code, setCode] = useState(fromHash)
   const [view, setView] = useState<View>()
+  const [recent, setRecent] = useState(recentRoom)
   const [online, setOnline] = useState(false)
   const [failed, setFailed] = useState('')
   const [offset, setOffset] = useState(0)
@@ -32,9 +54,15 @@ export function useRoom(prefs: Preferences, notice: (s: string) => void) {
       setFailed('')
       setCode(fromHash())
       setView(undefined)
+      setRecent(recentRoom())
     }
+    const refresh = () => setRecent(recentRoom())
+    window.addEventListener('storage', refresh)
     window.addEventListener('hashchange', change)
-    return () => window.removeEventListener('hashchange', change)
+    return () => {
+      window.removeEventListener('storage', refresh)
+      window.removeEventListener('hashchange', change)
+    }
   }, [])
 
   useEffect(() => {
@@ -75,6 +103,7 @@ export function useRoom(prefs: Preferences, notice: (s: string) => void) {
         const msg = JSON.parse(e.data)
         if (msg.type === 'missing') {
           fatal = true
+          forget(code)
           setFailed(msg.message)
           setOnline(false)
           socket.close()
@@ -87,6 +116,19 @@ export function useRoom(prefs: Preferences, notice: (s: string) => void) {
           window.clearTimeout(timeout)
           const next: View = msg.room
           if (!ready) setOffset(msg.now - last)
+          if (next.you && !next.game?.result) {
+            // Keep the most recent seat, never a room opened as a spectator.
+            const saved = recentRoom()
+            if (
+              !ready ||
+              previous?.you !== next.you ||
+              !!previous?.game !== !!next.game ||
+              previous?.round !== next.round ||
+              (saved?.code === code && saved.expires < last + roomTTL - 60000)
+            ) {
+              save('recent', { code, inGame: !!next.game, expires: last + roomTTL } satisfies RecentRoom)
+            }
+          } else forget(code)
           if (next.game?.result && next.you && (!previous?.game?.result || next.round !== previous.round))
             record(next)
           if (
@@ -182,7 +224,11 @@ export function useRoom(prefs: Preferences, notice: (s: string) => void) {
     window.scrollTo(0, 0)
   }
   function leave() {
-    if (online && view?.you && !view.game) send({ type: 'leave' })
+    if (online && view?.you && !view.game) {
+      send({ type: 'leave' })
+      forget(code)
+    }
+    setRecent(recentRoom())
     creating.current = undefined
     setOnline(false)
     setCode('')
@@ -195,6 +241,10 @@ export function useRoom(prefs: Preferences, notice: (s: string) => void) {
     setFailed('')
     setAttempt((a) => a + 1)
   }
-  return { view, code, online, failed, offset, revision, open, leave, send, retry }
+  function dismissRecent() {
+    if (recent) forget(recent.code)
+    setRecent(undefined)
+  }
+  return { view, code, online, failed, offset, revision, open, leave, send, retry, recent, dismissRecent }
 }
 export type Connection = ReturnType<typeof useRoom>

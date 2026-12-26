@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { defaults } from '../src/game/match'
 import type { Players } from '../src/game/match'
-import { createRoom, act, snapshot, wake, nextWake, seatsFor } from '../src/game/room'
+import { createRoom, act, snapshot, wake, nextWake, seatsFor, rejoin } from '../src/game/room'
 import type { Command, Room } from '../src/game/room'
 import { pickMove } from '../src/game/bot'
 import { parseFen } from 'chessops/fen'
@@ -190,5 +190,40 @@ describe('practice seats', () => {
   it('takes an exposed king and blocks check with a pocket when needed', () => {
     expect(pickMove('4k3/8/8/1B6/8/8/8/4K3[] w - - 0 1', defaults(4))).toBe('b5e8')
     expect(pickMove('k3r3/8/8/8/8/8/3P1P2/3RKR2[N] w - - 0 1', defaults(2))).toMatch(/^N@e[2-7]$/)
+  })
+})
+
+describe('human control of draws and rematches', () => {
+  it('lets teammates accept a draw while computers are playing on either board', () => {
+    const r = lobby()
+    expect(send(r, 1, { type: 'sit', seat: 'bb' })).toBeUndefined()
+    expect(send(r, 0, { type: 'fill' })).toBeUndefined()
+    expect(send(r, 0, { type: 'start' })).toBeUndefined()
+    expect(send(r, 0, { type: 'draw', round: 1 }, 8000)).toBeUndefined()
+    expect(wake(r, nextWake(r, true), true)).toBe(true)
+    expect(r.game?.moves).toHaveLength(1)
+    expect(r.draw).toEqual(['aw'])
+    expect(send(r, 1, { type: 'draw', round: 1 }, 9500)).toBeUndefined()
+    expect(r.game?.result?.reason).toBe('agreement')
+  })
+  it('still withdraws a pending draw when a human makes a move', () => {
+    const r = started()
+    expect(send(r, 1, { type: 'draw', round: 1 })).toBeUndefined()
+    expect(move(r, 0, 0, 'e2e4', 0)).toBeUndefined()
+    expect(r.draw).toEqual([])
+  })
+  it('resumes a unanimously accepted rematch only when all humans have returned', () => {
+    const r = started(2)
+    send(r, 0, { type: 'resign', round: 1 })
+    send(r, 0, { type: 'rematch', round: 1 })
+    send(r, 1, { type: 'rematch', round: 1 }, 7000, new Set([keys[1]]))
+    expect(r.round).toBe(1)
+    expect(r.rematch).toHaveLength(2)
+    expect(rejoin(r, new Set([keys[1], keys[4]]), 7100)).toBe(false)
+    expect(rejoin(r, online, 7200)).toBe(true)
+    expect(r.round).toBe(2)
+    expect(r.game?.result).toBeUndefined()
+    expect(r.game?.started).toBeGreaterThan(7200)
+    expect(rejoin(r, online, 7300)).toBe(false)
   })
 })

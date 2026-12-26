@@ -1,5 +1,6 @@
 import type { Color } from 'chessops/types'
 import { pickMove } from './bot'
+import { legalMoves, readPosition } from './rules'
 import {
   flag,
   nextFlag,
@@ -145,6 +146,19 @@ function reset(r: Room, now?: number) {
   if (r.game) r.round++
 }
 
+// A vote survives a brief disconnect. Do not start the clocks until all
+// seated players have accepted and are back in the room.
+export function rejoin(r: Room, online: Set<string>, now: number) {
+  if (!r.game?.result || !r.rematch.length) return false
+  for (const seat of seatsFor(r.options.players)) {
+    const player = r.seats[seat]
+    if (!player || (!player.bot && (!online.has(player.key) || !r.rematch.includes(seat)))) return false
+  }
+  reset(r, now)
+  r.expires = now + roomTTL
+  return true
+}
+
 function toggle(arr: Seat[], s: Seat) {
   if (arr.includes(s)) arr.splice(arr.indexOf(s), 1)
   else arr.push(s)
@@ -209,7 +223,7 @@ function apply(r: Room, guest: Guest, c: Command, online: Set<string>, now: numb
     }
     if (c.type === 'rematch') {
       toggle(r.rematch, mine)
-      if (ready && others.every((s) => r.rematch.includes(s))) reset(r, now)
+      rejoin(r, online, now)
       return
     }
     return denied
@@ -264,7 +278,7 @@ function computerTurn(r: Room, i: number) {
   const seat = seatFor(r.options.players, i, b.turn)
   if (!r.seats[seat]?.bot) return
   // With both switches off a computer may have to wait for a partner piece.
-  if (!r.options.capture && !r.options.checkmate && !pickMove(b.fen, r.options)) return
+  if (!r.options.capture && !r.options.checkmate && !legalMoves(readPosition(b.fen), false).length) return
   return b.since + aiDelay
 }
 
@@ -285,10 +299,7 @@ export function wake(r: Room, now: number, occupied: boolean) {
     for (const [i, b] of g.boards.entries()) {
       if (g.result || (computerTurn(r, i) ?? Infinity) > now) continue
       const uci = pickMove(b.fen, g.options)
-      if (uci && play(g, i, uci, now)) {
-        changed = true
-        r.draw = []
-      }
+      if (uci && play(g, i, uci, now)) changed = true
     }
   return changed
 }
