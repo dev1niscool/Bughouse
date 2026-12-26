@@ -1,0 +1,294 @@
+import type { Color } from 'chessops/types'
+import { pickMove } from './bot'
+import {
+  flag,
+  nextFlag,
+  play,
+  startGame,
+  validOptions,
+  type Game,
+  type Options,
+  type Players,
+  type Team,
+} from './match'
+
+export type Seat = 'aw' | 'ab' | 'bw' | 'bb'
+export type Guest = { key: string; name: string }
+type Player = Guest & { bot?: boolean }
+export type PublicPlayer = { name: string; bot: boolean; online: boolean; host: boolean }
+export type Note = { from: Seat; text: string; at: number }
+interface Common {
+  options: Options
+  round: number
+  game?: Game
+  draw: Seat[]
+  rematch: Seat[]
+  messages: Note[]
+}
+export interface Room extends Common {
+  host: string
+  seats: Partial<Record<Seat, Player>>
+  expires: number
+}
+export interface View extends Common {
+  you?: Seat
+  host: boolean
+  seats: Partial<Record<Seat, PublicPlayer>>
+}
+export type Command =
+  | { type: 'sit' | 'remove' | 'bot'; seat: Seat }
+  | { type: 'start' | 'leave' | 'fill' | 'resign' | 'rematch' | 'draw' | 'host' | 'lobby' }
+  | { type: 'move'; board: number; ply: number; uci: string; round: number }
+  | { type: 'chat'; text: string }
+  | { type: 'settings'; options: Options }
+  | { type: 'rename'; name: string }
+
+export const roomTTL = 24 * 60 * 60 * 1000
+export const countdown = 2200
+const aiDelay = 1600
+const allSeats: Seat[] = ['aw', 'ab', 'bw', 'bb']
+const botNames: Record<Seat, string> = { aw: 'Willow', ab: 'Cedar', bw: 'Aspen', bb: 'Rowan' }
+export const seatsFor = (players: Players) => allSeats.slice(0, players)
+export function seatFor(players: Players, board: number, color: Color): Seat {
+  return board === 0
+    ? color === 'white'
+      ? 'aw'
+      : 'ab'
+    : color === 'white'
+      ? 'bw'
+      : players === 3
+        ? 'aw'
+        : 'bb'
+}
+export function team(seat: Seat): Team {
+  return seat === 'aw' || seat === 'bb' ? 0 : 1
+}
+export function seatBoard(seat: Seat) {
+  return seat === 'aw' || seat === 'ab' ? 0 : 1
+}
+export function seatTitle(seat: Seat, players: Players) {
+  if (players === 3 && seat === 'aw') return 'White A + Black B'
+  const color = seat === 'aw' || seat === 'bw' ? 'White' : 'Black'
+  return players === 2 ? color : color + (seatBoard(seat) === 0 ? ' A' : ' B')
+}
+
+export function cleanName(name: unknown) {
+  if (typeof name !== 'string') return ''
+  return Array.from(
+    name
+      .replace(/[\p{Cc}\p{Cf}]/gu, '')
+      .replace(/\s+/g, ' ')
+      .trim(),
+  )
+    .slice(0, 20)
+    .join('')
+}
+
+function safeOptions(o: Options) {
+  const { players, seconds, increment, checkmate, capture } = o
+  return { players, seconds, increment, checkmate, capture }
+}
+export function createRoom(options: Options, host: Guest, now: number): Room {
+  if (!validOptions(options)) throw new Error('Invalid settings')
+  return {
+    host: host.key,
+    options: safeOptions(options),
+    seats: { aw: { key: host.key, name: cleanName(host.name) || 'Guest' } },
+    round: 0,
+    expires: now + roomTTL,
+    draw: [],
+    rematch: [],
+    messages: [],
+  }
+}
+
+function seatOf(r: Room, key: string) {
+  return seatsFor(r.options.players).find((s) => r.seats[s]?.key === key && !r.seats[s]?.bot)
+}
+
+// Only the personalized projection crosses the wire. The seat secrets,
+// clock bookkeeping for bots and opponent messages stay in the room.
+export function snapshot(r: Room, key: string, online: Set<string>): View {
+  const you = seatOf(r, key)
+  const seats: View['seats'] = {}
+  for (const seat of seatsFor(r.options.players)) {
+    const p = r.seats[seat]
+    if (p)
+      seats[seat] = {
+        name: p.name,
+        online: !!p.bot || online.has(p.key),
+        host: p.key === r.host,
+        bot: !!p.bot,
+      }
+  }
+  const messages = r.messages.filter((m) => you && (r.options.players === 2 || team(m.from) === team(you)))
+  const game = r.game && { ...r.game, repetitions: undefined }
+  return {
+    seats,
+    host: r.host === key,
+    you,
+    options: r.options,
+    round: r.round,
+    game,
+    draw: r.draw,
+    rematch: r.rematch,
+    messages,
+  }
+}
+
+function reset(r: Room, now?: number) {
+  r.messages = []
+  r.rematch = []
+  r.draw = []
+  r.game = now === undefined ? undefined : startGame(r.options, now + countdown)
+  if (r.game) r.round++
+}
+
+function toggle(arr: Seat[], s: Seat) {
+  if (arr.includes(s)) arr.splice(arr.indexOf(s), 1)
+  else arr.push(s)
+}
+
+const denied = 'That action is unavailable.'
+const bot = (seat: Seat): Player => ({ key: 'bot-' + seat, name: botNames[seat], bot: true })
+function apply(r: Room, guest: Guest, c: Command, online: Set<string>, now: number): string | undefined {
+  if (!c || typeof c !== 'object') return denied
+  const seats = seatsFor(r.options.players)
+  const mine = seatOf(r, guest.key)
+  const host = guest.key === r.host
+  const game = r.game
+  const others = seats.filter((s) => r.seats[s] && !r.seats[s]!.bot)
+  const ready = seats.every((s) => r.seats[s] && (r.seats[s]!.bot || online.has(r.seats[s]!.key)))
+  if (c.type === 'host' && mine && !online.has(r.host) && (!game || game.result)) {
+    r.host = guest.key
+    return
+  }
+  if (!game) {
+    if (c.type === 'sit' && seats.includes(c.seat)) {
+      if (r.seats[c.seat]) return 'That seat is already taken.'
+      const name = mine ? r.seats[mine]!.name : cleanName(guest.name)
+      if (mine) delete r.seats[mine]
+      r.seats[c.seat] = { key: guest.key, name: name || 'Guest' }
+      return
+    }
+    if (c.type === 'leave' && mine) {
+      delete r.seats[mine]
+      if (host) r.host = r.seats[others.find((s) => s !== mine) ?? mine]?.key ?? guest.key
+      return
+    }
+    if (!host) return denied
+    if (c.type === 'settings' && validOptions(c.options) && c.options.players === r.options.players) {
+      r.options = safeOptions(c.options)
+      return
+    }
+    if (c.type === 'remove' && seats.includes(c.seat) && c.seat !== mine) {
+      delete r.seats[c.seat]
+      return
+    }
+    if (c.type === 'bot' && seats.includes(c.seat) && !r.seats[c.seat]) {
+      r.seats[c.seat] = bot(c.seat)
+      return
+    }
+    if (c.type === 'fill' && mine) {
+      for (const seat of seats) r.seats[seat] ??= bot(seat)
+      return
+    }
+    if (c.type === 'start' && mine) {
+      if (!ready) return 'Fill all seats and wait for everyone to connect.'
+      reset(r, now)
+      return
+    }
+    return denied
+  }
+  if (!mine) return denied
+  if (game.result) {
+    if (c.type === 'lobby' && host) {
+      reset(r)
+      return
+    }
+    if (c.type === 'rematch') {
+      toggle(r.rematch, mine)
+      if (ready && others.every((s) => r.rematch.includes(s))) reset(r, now)
+      return
+    }
+    return denied
+  }
+  if (c.type === 'move') {
+    const b = game.boards[c.board]
+    if (
+      !Number.isInteger(c.board) ||
+      !b ||
+      c.round !== r.round ||
+      b.ply !== c.ply ||
+      seatFor(r.options.players, c.board, b.turn) !== mine
+    )
+      return 'That move is out of turn.'
+    if (!play(game, c.board, c.uci, now)) return 'Illegal move.'
+    r.draw = []
+    return
+  }
+  if (c.type === 'resign') {
+    game.result = { winner: team(mine) === 0 ? 1 : 0, reason: 'resign', board: seatBoard(mine), at: now }
+    return
+  }
+  if (c.type === 'draw') {
+    toggle(r.draw, mine)
+    if (others.every((s) => r.draw.includes(s)))
+      game.result = { winner: null, reason: 'agreement', board: 0, at: now }
+    return
+  }
+  if (c.type === 'chat' && typeof c.text === 'string' && c.text.length <= 140) {
+    const text = c.text.replace(/[\p{Cc}\p{Cf}]/gu, '').trim()
+    if (!text) return 'Enter a message.'
+    r.messages.push({ from: mine, text, at: now })
+    r.messages = r.messages.slice(-40)
+    return
+  }
+  return denied
+}
+
+export function act(r: Room, guest: Guest, c: Command, online: Set<string>, now: number) {
+  if (r.game && flag(r.game, now)) return
+  const seat = seatOf(r, guest.key)
+  if (c?.type === 'rename' && seat && cleanName(c.name)) {
+    r.seats[seat]!.name = cleanName(c.name)
+    return
+  }
+  const error = apply(r, guest, c, online, now)
+  if (!error) r.expires = now + roomTTL
+  return error
+}
+
+function computerTurn(r: Room, i: number) {
+  const b = r.game!.boards[i]
+  const seat = seatFor(r.options.players, i, b.turn)
+  if (!r.seats[seat]?.bot) return
+  // With both switches off a computer may have to wait for a partner piece.
+  if (!r.options.capture && !r.options.checkmate && !pickMove(b.fen, r.options)) return
+  return b.since + aiDelay
+}
+
+export function nextWake(r: Room, occupied: boolean) {
+  const g = r.game
+  if (!g || g.result) return r.expires
+  let next = Math.min(nextFlag(g) ?? Infinity, r.expires)
+  if (occupied) for (const i of g.boards.keys()) next = Math.min(next, computerTurn(r, i) ?? Infinity)
+  return next
+}
+
+export function wake(r: Room, now: number, occupied: boolean) {
+  const g = r.game
+  if (!g || g.result) return false
+  if (flag(g, now)) return true
+  let changed = false
+  if (occupied)
+    for (const [i, b] of g.boards.entries()) {
+      if (g.result || (computerTurn(r, i) ?? Infinity) > now) continue
+      const uci = pickMove(b.fen, g.options)
+      if (uci && play(g, i, uci, now)) {
+        changed = true
+        r.draw = []
+      }
+    }
+  return changed
+}

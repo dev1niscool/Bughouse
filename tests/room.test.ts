@@ -1,0 +1,179 @@
+import { describe, expect, it } from 'vitest'
+import { defaults } from '../src/game/match'
+import type { Players } from '../src/game/match'
+import { createRoom, act, snapshot, wake, nextWake, seatsFor } from '../src/game/room'
+import type { Command, Room } from '../src/game/room'
+import { pickMove } from '../src/game/bot'
+import { parseFen } from 'chessops/fen'
+
+const keys = ['privateAlpha', 'privateBeta', 'privateGamma', 'privateDelta', 'privateObserver']
+const person = (i: number) => ({ key: keys[i], name: 'Player ' + i })
+const online = new Set(keys)
+function send(r: Room, i: number, cmd: Command, now = 5000, here = online) {
+  return act(r, person(i), cmd, here, now)
+}
+function lobby(players: Players = 4) {
+  return createRoom(defaults(players), person(0), 0)
+}
+function full(players: Players = 4) {
+  const r = lobby(players)
+  for (const [i, seat] of seatsFor(players).entries())
+    if (i > 0) expect(send(r, i, { type: 'sit', seat })).toBeUndefined()
+  return r
+}
+function started(players: Players = 4) {
+  const r = full(players)
+  expect(send(r, 0, { type: 'start' }, 1000)).toBeUndefined()
+  return r
+}
+function move(r: Room, i: number, board: number, uci: string, ply: number, round = 1) {
+  return send(r, i, { type: 'move', board, uci, ply, round })
+}
+describe('private rooms', () => {
+  it('gives the creator one seat and allows switching to free seats before play', () => {
+    const r = lobby()
+    expect(snapshot(r, keys[0], online)).toMatchObject({ you: 'aw', host: true })
+    expect(send(r, 0, { type: 'sit', seat: 'bb' })).toBeUndefined()
+    expect(send(r, 1, { type: 'sit', seat: 'bb' })).toBeTruthy()
+    expect(send(r, 1, { type: 'sit', seat: 'aw' })).toBeUndefined()
+    expect(send(r, 1, { type: 'remove', seat: 'bb' })).toBeTruthy()
+    expect(send(r, 1, { type: 'bot', seat: 'ab' })).toBeTruthy()
+    expect(send(r, 0, { type: 'remove', seat: 'aw' })).toBeUndefined()
+    expect(snapshot(r, keys[1], online).you).toBeUndefined()
+  })
+  it('refuses to start for non-hosts or with empty or disconnected seats', () => {
+    const r = lobby(2)
+    expect(send(r, 0, { type: 'start' })).toBeTruthy()
+    expect(send(r, 1, { type: 'sit', seat: 'ab' })).toBeUndefined()
+    expect(send(r, 1, { type: 'start' })).toBeTruthy()
+    expect(send(r, 0, { type: 'start' }, 2000, new Set([keys[0]]))).toBeTruthy()
+    expect(send(r, 0, { type: 'start' })).toBeUndefined()
+    expect(send(r, 0, { type: 'remove', seat: 'ab' })).toBeTruthy()
+    expect(send(r, 1, { type: 'leave' })).toBeTruthy()
+  })
+  it('permits host recovery only for a seated guest when the host leaves the lobby', () => {
+    const r = full()
+    expect(send(r, 1, { type: 'host' })).toBeTruthy()
+    const missing = new Set(keys.slice(1))
+    expect(send(r, 4, { type: 'host' }, 2000, missing)).toBeTruthy()
+    expect(send(r, 1, { type: 'host' }, 2000, missing)).toBeUndefined()
+    expect(snapshot(r, keys[1], online).host).toBe(true)
+    expect(send(r, 0, { type: 'fill' })).toBeTruthy()
+  })
+  it('does not expose guest keys, private history or partner chat to other players', () => {
+    const r = started()
+    expect(send(r, 0, { type: 'chat', text: 'Knight please' })).toBeUndefined()
+    for (const i of [0, 1, 2, 3, 4]) {
+      const view = JSON.stringify(snapshot(r, keys[i], online))
+      expect(view).not.toContain('private')
+      expect(view.includes('Knight please')).toBe([0, 3].includes(i))
+    }
+    expect(send(r, 4, { type: 'chat', text: 'Hello' })).toBeTruthy()
+    expect(send(r, 1, { type: 'chat', text: ' '.repeat(30) })).toBeTruthy()
+    expect(send(r, 3, { type: 'chat', text: 'x'.repeat(1000) })).toBeTruthy()
+  })
+  it('keeps public snapshots compact and private, including on reconnect', () => {
+    const r = started(2)
+    expect(move(r, 0, 0, 'e2e4', 0)).toBeUndefined()
+    const view = snapshot(structuredClone(r), keys[1], new Set([keys[1]]))
+    expect(view.you).toBe('ab')
+    expect(view.seats.aw?.online).toBe(false)
+    expect(view.game?.moves[0].san).toBe('e4')
+    expect(JSON.stringify(view)).not.toContain('repetitions')
+    expect(snapshot(r, keys[4], online).you).toBeUndefined()
+  })
+  it('rejects invalid commands and prototype seat names without changing occupancy', () => {
+    const r = lobby(3)
+    for (const cmd of [
+      null,
+      undefined,
+      {},
+      { type: 'sit', seat: 'bb' },
+      { type: 'sit', seat: 'toString' },
+      { type: 'remove', seat: '__proto__' },
+      { type: 'fill', extra: true },
+      { type: 'start', now: -1 },
+    ]) {
+      expect(send(r, 1, cmd as Command)).toBeTruthy()
+    }
+    expect(Object.keys(snapshot(r, keys[1], online).seats)).toEqual(['aw'])
+  })
+})
+describe('seats, turns and outcomes', () => {
+  it.each([3, 4] as const)(
+    'keeps simultaneous board moves and the pass from A to B for %i players',
+    (players) => {
+      const r = started(players)
+      expect(move(r, 1, 0, 'e2e4', 0)).toBeTruthy()
+      expect(move(r, 0, 0, 'e2e4', 0)).toBeUndefined()
+      expect(move(r, 2, 1, 'g2g4', 0)).toBeUndefined()
+      expect(move(r, 1, 0, 'd7d5', 1)).toBeUndefined()
+      expect(move(r, 0, 0, 'e4d5', 2)).toBeUndefined()
+      const blackB = players === 3 ? 0 : 3
+      expect(move(r, 1, 1, 'P@f6', 1)).toBeTruthy()
+      expect(move(r, blackB, 1, 'P@f6', 1)).toBeUndefined()
+      expect(r.game!.boards[1].ply).toBe(2)
+      expect(parseFen(r.game!.boards[1].fen).unwrap().pockets!.size()).toBe(0)
+      expect(r.game!.moves).toHaveLength(5)
+    },
+  )
+  it('denies a spectator, stale messages, wrong board and out-of-turn requests', () => {
+    const r = started()
+    expect(move(r, 4, 0, 'e2e4', 0)).toBeTruthy()
+    expect(move(r, 0, 1, 'e2e4', 0)).toBeTruthy()
+    expect(move(r, 0, 2, 'e2e4', 0)).toBeTruthy()
+    expect(move(r, 0, 0, 'e2e4', 0, 2)).toBeTruthy()
+    expect(move(r, 0, 0, 'e2e4', 0)).toBeUndefined()
+    expect(move(r, 1, 0, 'e7e5', 1)).toBeUndefined()
+    expect(move(r, 0, 0, 'g1f3', 0)).toBeTruthy()
+    expect(send(r, 4, { type: 'resign' })).toBeTruthy()
+    expect(r.game!.moves).toHaveLength(2)
+  })
+  it('resigns the correct team and rematches only on consent', () => {
+    const r = started(3)
+    expect(send(r, 2, { type: 'resign' })).toBeUndefined()
+    expect(r.game?.result).toMatchObject({ winner: 0, reason: 'resign', board: 1 })
+    expect(move(r, 0, 0, 'e2e4', 0)).toBeTruthy()
+    expect(send(r, 4, { type: 'rematch' })).toBeTruthy()
+    for (const i of [0, 2, 1]) expect(send(r, i, { type: 'rematch' })).toBeUndefined()
+    expect(r.game?.result).toBeUndefined()
+    expect(r.round).toBe(2)
+    expect(r.game?.moves).toEqual([])
+    expect(move(r, 0, 0, 'e2e4', 0, 1)).toBeTruthy()
+  })
+  it('accepts a unanimous draw, allows a new pregame lobby', () => {
+    const r = started(2)
+    for (const i of [0, 1]) expect(send(r, i, { type: 'draw' })).toBeUndefined()
+    expect(r.game!.result).toMatchObject({ winner: null, reason: 'agreement' })
+    expect(send(r, 1, { type: 'lobby' })).toBeTruthy()
+    expect(send(r, 0, { type: 'lobby' })).toBeUndefined()
+    expect(r.game).toBeUndefined()
+    expect(send(r, 1, { type: 'leave' })).toBeUndefined()
+    expect(snapshot(r, keys[1], online).you).toBeUndefined()
+  })
+  it('closes on server time even during an attempted resignation', () => {
+    const r = started()
+    const at = nextWake(r, true)
+    expect(at).toBe(r.game!.started + 180000)
+    send(r, 0, { type: 'resign' }, at + 100)
+    expect(r.game!.result).toMatchObject({ reason: 'flag', winner: null, at })
+  })
+})
+describe('practice seats', () => {
+  it('fills only vacant seats and never moves for a human', () => {
+    const r = lobby()
+    expect(send(r, 0, { type: 'fill' })).toBeUndefined()
+    expect(send(r, 0, { type: 'start' }, 1000)).toBeUndefined()
+    const alarm = nextWake(r, true)
+    expect(alarm).toBeGreaterThan(r.game!.started)
+    expect(alarm).toBeLessThan(10000)
+    wake(r, alarm, true)
+    expect(r.game!.boards[1].ply).toBe(1)
+    expect(r.game!.boards[0].ply).toBe(0)
+    expect(nextWake(r, false)).toBe(r.game!.started + 180000)
+  })
+  it('takes an exposed king and blocks check with a pocket when needed', () => {
+    expect(pickMove('4k3/8/8/1B6/8/8/8/4K3[] w - - 0 1', defaults(4))).toBe('b5e8')
+    expect(pickMove('k3r3/8/8/8/8/8/3P1P2/3RKR2[N] w - - 0 1', defaults(2))).toMatch(/^N@e[2-7]$/)
+  })
+})

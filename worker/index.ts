@@ -1,0 +1,163 @@
+import { DurableObject } from 'cloudflare:workers'
+import { validOptions } from '../src/game/match'
+import {
+  act,
+  cleanName,
+  createRoom,
+  nextWake,
+  snapshot,
+  wake,
+  type Command,
+  type Guest,
+  type Room,
+} from '../src/game/room'
+
+const origin = 'https://dev1niscool.github.io'
+
+export default {
+  async fetch(request, _env, ctx) {
+    const { pathname } = new URL(request.url)
+    if (pathname === '/health')
+      return Response.json({ status: 'ok', protocol: 1 }, { headers: { 'cache-control': 'no-store' } })
+    const code = pathname.match(/^\/v1\/([A-HJ-NP-Z2-9]{8})$/)?.[1]
+    if (!code) return new Response('Unknown room path', { status: 404 })
+    if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket')
+      return new Response('Use a WebSocket', { status: 426 })
+    const source = request.headers.get('origin') || ''
+    if (source !== origin && !/^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(source))
+      return new Response('Origin not allowed', { status: 403 })
+    return ctx.exports.GameRoom.getByName(code).fetch(request)
+  },
+} satisfies ExportedHandler<Env>
+
+interface Session {
+  guest?: Guest
+  window: number
+  count: number
+}
+
+function send(ws: WebSocket, data: object) {
+  try {
+    ws.send(JSON.stringify(data))
+  } catch {
+    /* browser closed mid-broadcast */
+  }
+}
+function error(ws: WebSocket, message: string) {
+  send(ws, { type: 'error', message })
+}
+function end(ws: WebSocket, message: string) {
+  send(ws, { type: 'missing', message })
+  ws.close(4004, 'Unavailable')
+}
+const userKey = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+
+export class GameRoom extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env)
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
+  }
+  fetch() {
+    if (this.ctx.getWebSockets().length >= 24) return new Response('Room full', { status: 429 })
+    const [client, server] = Object.values(new WebSocketPair())
+    this.ctx.acceptWebSocket(server)
+    server.serializeAttachment({ window: Date.now(), count: 0 } satisfies Session)
+    return new Response(null, { status: 101, webSocket: client })
+  }
+
+  private participants(exclude?: WebSocket) {
+    const current = new Map<WebSocket, Guest>()
+    for (const socket of this.ctx.getWebSockets()) {
+      if (socket === exclude || socket.readyState !== WebSocket.OPEN) continue
+      const session: Session | null = socket.deserializeAttachment()
+      if (session?.guest) current.set(socket, session.guest)
+    }
+    return { current, online: new Set(Array.from(current.values(), (v) => v.key)) }
+  }
+
+  private schedule(r: Room, occupied: boolean) {
+    this.ctx.waitUntil(this.ctx.storage.setAlarm(Math.max(Date.now() + 30, nextWake(r, occupied))))
+  }
+
+  // The SQLite read, mutation and persistence run without intervening awaits.
+  // Both boards share this boundary, so a transfer never races a reply.
+  private publish(r: Room, changed: boolean, exclude?: WebSocket) {
+    const { current, online } = this.participants(exclude)
+    if (changed) this.ctx.storage.kv.put('room', r)
+    this.schedule(r, current.size > 0)
+    const now = Date.now()
+    for (const [ws, p] of current) send(ws, { type: 'state', now, room: snapshot(r, p.key, online) })
+  }
+
+  webSocketMessage(ws: WebSocket, data: string | ArrayBuffer) {
+    const now = Date.now()
+    const session: Session = ws.deserializeAttachment()
+    if (typeof data !== 'string' || data.length > 2048) return ws.close(1009, 'Message too large')
+    if (now - session.window >= 1000) {
+      session.window = now
+      session.count = 0
+    }
+    if (++session.count > 25) return ws.close(4008, 'Too many messages')
+    ws.serializeAttachment(session)
+    let packet
+    try {
+      packet = JSON.parse(data)
+    } catch {
+      return error(ws, 'Invalid message.')
+    }
+    if (!packet || typeof packet.type !== 'string') return error(ws, 'Invalid action.')
+    if (packet.type === 'sync' && Number.isSafeInteger(packet.t))
+      return send(ws, { type: 'sync', now, t: packet.t })
+    let room = this.ctx.storage.kv.get<Room>('room')
+    if (room && room.expires <= now) return this.expire()
+    if (!session.guest) {
+      if (packet.type !== 'hello' || typeof packet.key !== 'string' || !userKey.test(packet.key))
+        return end(ws, 'Invalid session.')
+      const guest = { key: packet.key, name: cleanName(packet.name) || 'Guest' }
+      let created = false
+      if (!room) {
+        if (!validOptions(packet.create)) return end(ws, 'Room not found or expired.')
+        room = createRoom(packet.create, guest, now)
+        created = true
+      } else if (packet.create && room.host !== guest.key)
+        return end(ws, 'This code is in use. Please create a new room.')
+      session.guest = guest
+      ws.serializeAttachment(session)
+      this.publish(room, created || wake(room, now, true))
+      return
+    }
+    if (!room) return end(ws, 'Room expired.')
+    const problem = act(room, session.guest, packet as Command, this.participants().online, now)
+    if (problem) return error(ws, problem)
+    if (packet.type === 'rename' && cleanName(packet.name)) {
+      session.guest.name = cleanName(packet.name)
+      ws.serializeAttachment(session)
+    }
+    this.publish(room, true)
+  }
+
+  webSocketClose(ws: WebSocket, code: number) {
+    if (code !== 1006 && ws.readyState !== WebSocket.CLOSED) ws.close(1000, 'Closed')
+    const room = this.ctx.storage.kv.get<Room>('room')
+    if (room) this.publish(room, false, ws)
+  }
+
+  webSocketError(ws: WebSocket) {
+    ws.close(1011, 'Connection error')
+  }
+
+  private expire() {
+    this.ctx.storage.kv.delete('room')
+    for (const ws of this.ctx.getWebSockets()) end(ws, 'Room expired.')
+  }
+
+  alarm() {
+    const r = this.ctx.storage.kv.get<Room>('room')
+    if (!r) return
+    const now = Date.now()
+    if (now >= r.expires) return this.expire()
+    const occupied = this.participants().current.size > 0
+    if (wake(r, now, occupied)) this.publish(r, true)
+    else this.schedule(r, occupied)
+  }
+}

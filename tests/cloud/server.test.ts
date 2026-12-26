@@ -1,0 +1,102 @@
+import { afterEach, it, expect } from 'vitest'
+import { exports } from 'cloudflare:workers'
+import { evictDurableObject, runInDurableObject, runDurableObjectAlarm } from 'cloudflare:test'
+import { defaults } from '../../src/game/match'
+import type { Room, View } from '../../src/game/room'
+
+const origin = 'https://dev1niscool.github.io'
+const sockets: WebSocket[] = []
+afterEach(() => {
+  for (const ws of sockets.splice(0)) ws.close()
+})
+function request(code: string, source = origin) {
+  return exports.default.fetch('https://local.test/v1/' + code, {
+    headers: { Upgrade: 'websocket', Origin: source },
+  })
+}
+async function connect(code: string) {
+  const res = await request(code)
+  expect(res.status).toBe(101)
+  const ws = res.webSocket!
+  ws.accept()
+  sockets.push(ws)
+  return ws
+}
+type Reply = { type: string; message?: string; room: View; now: number }
+function exchange(ws: WebSocket, command: object | string) {
+  const reply = new Promise<Reply>((resolve) =>
+    ws.addEventListener('message', (e) => resolve(JSON.parse(String(e.data))), { once: true }),
+  )
+  ws.send(typeof command === 'string' ? command : JSON.stringify(command))
+  return reply
+}
+const hello = (create = false) => ({
+  type: 'hello',
+  key: crypto.randomUUID(),
+  name: 'Test',
+  create: create ? defaults(2) : undefined,
+})
+
+it('recognizes health, code and origin, and only accepts socket upgrades for game rooms', async () => {
+  expect((await exports.default.fetch('https://local.test/health')).status).toBe(200)
+  expect((await request('x')).status).toBe(404)
+  expect((await request('ABCDEFGH', 'https://example.com')).status).toBe(403)
+  expect((await exports.default.fetch('https://local.test/v1/ABCDEFGH')).status).toBe(426)
+})
+
+it('rebuilds from SQLite and hibernated sockets after eviction, without mixing room IDs', async () => {
+  const player = hello(true)
+  const ws = await connect('ABCDEFGH')
+  const state = await exchange(ws, player)
+  expect(state.room.you).toBe('aw')
+  const other = await connect('ZZZZ2222')
+  expect((await exchange(other, hello())).type).toBe('missing')
+  const stub = exports.GameRoom.getByName('ABCDEFGH')
+  await evictDurableObject(stub)
+  const add = await exchange(ws, { type: 'fill' })
+  expect(add.room.seats.ab?.bot).toBe(true)
+  const match = await exchange(ws, { type: 'start' })
+  expect(match.room.game?.boards).toHaveLength(1)
+  expect(JSON.stringify(match)).not.toContain(player.key)
+  ws.close()
+  const back = await connect('ABCDEFGH')
+  const current = await exchange(back, { ...player, create: undefined })
+  expect(current.room.host).toBe(true)
+  expect(current.room.game?.started).toBe(match.room.game!.started)
+})
+it('issues the same authoritative state to a spectator and refuses taking an occupied seat', async () => {
+  const a = await connect('ABCDEFGJ'),
+    b = await connect('ABCDEFGJ')
+  const created = await exchange(a, hello(true))
+  const guest = await exchange(b, hello())
+  expect(guest.room.seats).toEqual(created.room.seats)
+  expect(guest.room.you).toBeUndefined()
+  expect((await exchange(b, { type: 'sit', seat: 'aw' })).type).toBe('error')
+  expect((await exchange(b, { type: 'sit', seat: 'ab' })).room.you).toBe('ab')
+  expect((await exchange(b, { type: 'start' })).type).toBe('error')
+  expect((await exchange(b, '{bad-data')).type).toBe('error')
+})
+it('uses durable alarms for flag fall and expires old rooms', async () => {
+  const ws = await connect('TSTALARM')
+  const a = await exchange(ws, hello(true))
+  expect(a.type).toBe('state')
+  await exchange(ws, { type: 'fill' })
+  await exchange(ws, { type: 'start' })
+  const stub = exports.GameRoom.getByName('TSTALARM')
+  await runInDurableObject(stub, async (_, ctx) => {
+    const r = ctx.storage.kv.get<Room>('room')!
+    r.game!.boards[0].since = Date.now() - 200000
+    ctx.storage.kv.put('room', r)
+  })
+  expect(await runDurableObjectAlarm(stub)).toBe(true)
+  const out = await runInDurableObject(stub, async (_, ctx) => {
+    const r = ctx.storage.kv.get<Room>('room')!
+    r.expires = 0
+    ctx.storage.kv.put('room', r)
+    return r.game!.result
+  })
+  expect(out).toMatchObject({ winner: 1, reason: 'flag' })
+  expect(await runDurableObjectAlarm(stub)).toBe(true)
+  const empty = await runInDurableObject(stub, async (_, ctx) => ctx.storage.kv.get('room'))
+  expect(empty).toBeUndefined()
+})
