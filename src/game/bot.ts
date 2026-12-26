@@ -2,7 +2,7 @@ import type { Role } from 'chessops/types'
 import { isDrop } from 'chessops/types'
 import { makeUci, squareFile, squareRank } from 'chessops/util'
 import type { Options } from './match'
-import { capturedRole, legalMoves, readPosition } from './rules'
+import { capturedRole, isWinningMate, legalMoves, readPosition } from './rules'
 
 const value: Record<Role, number> = {
   pawn: 100,
@@ -18,6 +18,7 @@ const value: Record<Role, number> = {
 export function pickMove(fen: string, options: Options) {
   const pos = readPosition(fen)
   const us = pos.turn
+  const moverWasChecked = pos.isCheck()
   const moves = legalMoves(pos, options.capture)
   let best: string | undefined
   let high = -Infinity
@@ -26,7 +27,7 @@ export function pickMove(fen: string, options: Options) {
     if (take === 'king') return makeUci(move)
     const next = pos.clone()
     next.play(move)
-    if (options.checkmate && next.isCheckmate()) return makeUci(move)
+    if (isWinningMate(next, options, moverWasChecked)) return makeUci(move)
     const to = move.to
     const target = next.board.get(to)!
     const attacked = next.kingAttackers(to, next.turn, next.board.occupied).nonEmpty()

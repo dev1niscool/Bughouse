@@ -24,7 +24,7 @@ Follow [Lichess Crazyhouse](https://lichess.org/variant/crazyhouse) and [Bughous
 Two independent pregame switches govern Bughouse. Both start enabled. Crazyhouse defaults to ordinary checkmate with king capture disabled.
 
 - With capture enabled, allow leaving the king attacked or moving into danger. Suppress check warnings. Taking a king ends the match. Never transfer it. Castling still requires the usual safe path.
-- With checkmate enabled, an attack with no orthodox legal defense including current pocket drops wins immediately, even with capture enabled.
+- With checkmate enabled, an attack with no orthodox legal defense including current pocket drops wins immediately. If king capture is also enabled and the mating player started the move in check and left their king under attack, play continues. Either player can still win by capturing the opposing king.
 - With capture disabled enforce check and normal king safety. With mate disabled in Bughouse, a player without an immediate defense can wait for a transfer while the clock runs. With both disabled use timed games to prevent endless waiting. Handle stalemate and draw scenarios explicitly in the rules displayed to players. Crazyhouse needs at least one way to win on its single board.
 - Resignation or running out of time loses for the whole team. If equal first deadlines hit opposite teams, draw. A winner freezes both boards and clocks. The builder can choose precise preset times, layout, draw policy, computer strength and communication controls. Document the choices that affect play.
 

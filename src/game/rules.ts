@@ -62,16 +62,23 @@ export function capturedRole(pos: Crazyhouse, move: Move): Role | undefined {
   return victim?.promoted ? 'pawn' : victim?.role
 }
 
-export function applyMove(
-  fen: string,
-  uci: string,
-  rules: { capture: boolean; checkmate: boolean },
-  partnerFen?: string,
-) {
+type WinRules = { capture: boolean; checkmate: boolean }
+
+// The turn has switched. If the mover ignored a check, the other player
+// can still take that king even when they have no orthodox reply to mate.
+export function isWinningMate(pos: Crazyhouse, rules: WinRules, moverWasChecked: boolean) {
+  if (!rules.checkmate || !pos.isCheckmate()) return false
+  if (!rules.capture || !moverWasChecked) return true
+  const moverKing = pos.board.kingOf(opposite(pos.turn))!
+  return pos.kingAttackers(moverKing, pos.turn, pos.board.occupied).isEmpty()
+}
+
+export function applyMove(fen: string, uci: string, rules: WinRules, partnerFen?: string) {
   const pos = readPosition(fen)
   const move = legalMoves(pos, rules.capture).find((m) => makeUci(m) === uci)
   if (!move) return
   const mover = pos.turn
+  const moverWasChecked = pos.isCheck()
   const taken = capturedRole(pos, move)
   const notation = makeSanAndPlay(pos, move).replace(/[+#]$/, '')
   // Crazyhouse credits the capturer. Move that credit to the opposite
@@ -85,7 +92,7 @@ export function applyMove(
     }
   }
   const king = taken === 'king'
-  const mate = !king && rules.checkmate && pos.isCheckmate()
+  const mate = !king && isWinningMate(pos, rules, moverWasChecked)
   const stalemate = !king && !mate && (rules.capture ? !legalMoves(pos, true).length : pos.isStalemate())
   const san = notation + (mate ? '#' : !king && !rules.capture && pos.isCheck() ? '+' : '')
   // Repetition ignores move counters and unavailable en passant rights.

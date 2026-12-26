@@ -3,6 +3,7 @@ import { parseFen } from 'chessops/fen'
 import { startGame, play, flag, timeLeft, defaults, validOptions } from '../src/game/match'
 import type { Game, Options } from '../src/game/match'
 import { legalMoves, readPosition } from '../src/game/rules'
+import { pickMove } from '../src/game/bot'
 import { makeUci } from 'chessops/util'
 
 function setup(overrides: Partial<Options> = {}, fen?: string) {
@@ -110,6 +111,68 @@ describe('passing and dropping', () => {
 
 describe('king safety', () => {
   const mate = 'f2f3 e7e5 g2g4 d8h4'
+  // Nc7 attacks e8. Black can play Qh4 only by leaving their king en prise.
+  const knightCheck = 'f2f3 e7e5 g2g4 c7c6 b1c3 a7a6 c3d5 a6a5 d5c7'
+  it.each([0, 1])('keeps the king capture available against a mating reply on board %i', (board) => {
+    const g = setup()
+    line(g, knightCheck, board)
+    expect(readPosition(g.boards[board].fen).isCheck()).toBe(true)
+    line(g, 'd8h4', board)
+    expect(readPosition(g.boards[board].fen).isCheckmate()).toBe(true)
+    expect(g.result).toBeUndefined()
+    expect(g.moves.at(-1)?.san).toBe('Qh4')
+    line(g, 'e2e4', 1 - board)
+    line(g, 'c7e8', board)
+    expect(g.result).toMatchObject({ winner: board, board, reason: 'king' })
+    expect(pocket(g, 1 - board).size()).toBe(0)
+    expect(play(g, board, 'h4e1', 3000)).toBe(false)
+  })
+  it('lets the opponent take the king if the original attacker plays something else', () => {
+    const g = setup({ players: 3 })
+    line(g, knightCheck + ' d8h4 a2a3')
+    expect(g.result).toBeUndefined()
+    line(g, 'h4e1')
+    expect(g.result).toMatchObject({ winner: 1, reason: 'king' })
+  })
+  it('applies the same exception to a mating pocket drop and to either color', () => {
+    const g = setup({}, 'r1bqkbnr/ppppp2p/5p2/6p1/8/8/2n5/4K3[Q] w - - 0 1')
+    expect(readPosition(g.boards[0].fen).isCheck()).toBe(true)
+    line(g, 'Q@h5')
+    expect(readPosition(g.boards[0].fen).isCheckmate()).toBe(true)
+    expect(g.result).toBeUndefined()
+    expect(g.moves[0].san).toBe('Q@h5')
+    line(g, 'c2e1')
+    expect(g.result).toMatchObject({ winner: 1, reason: 'king' })
+  })
+  it('ends immediately if the mating move also removes the check', () => {
+    const g = setup({}, '3q3k/8/8/8/6PR/5P2/PPPPP2P/RNBQKBN1[] b KQ - 0 1')
+    expect(readPosition(g.boards[0].fen).isCheck()).toBe(true)
+    line(g, 'd8h4')
+    expect(g.result).toMatchObject({ winner: 1, reason: 'checkmate' })
+    expect(g.moves[0].san).toBe('Qxh4#')
+  })
+  it('requires an existing attack, not one first exposed by the mating move', () => {
+    const g = setup({}, 'R2qk3/8/8/8/6P1/5P2/PPPPP2P/1NBQKBNR[] b K - 0 1')
+    expect(readPosition(g.boards[0].fen).isCheck()).toBe(false)
+    line(g, 'd8h4')
+    expect(g.result).toMatchObject({ winner: 1, reason: 'checkmate' })
+  })
+  it('requires an answer to the knight check under standard Crazyhouse rules', () => {
+    const g = setup({ players: 2 })
+    line(g, knightCheck)
+    expect(play(g, 0, 'd8h4', 2200)).toBe(false)
+    expect(g.result).toBeUndefined()
+    const custom = setup({ players: 2, capture: true })
+    line(custom, knightCheck + ' d8h4 c7e8')
+    expect(custom.result).toMatchObject({ winner: 0, reason: 'king' })
+  })
+  it('computers avoid a false mate and take an exposed king when offered', () => {
+    const g = setup()
+    line(g, knightCheck)
+    expect(pickMove(g.boards[0].fen, g.options)).not.toBe('d8h4')
+    line(g, 'd8h4')
+    expect(pickMove(g.boards[0].fen, g.options)).toBe('c7e8')
+  })
   it.each([true, false])('stops exactly at mate with capture=%s', (capture) => {
     const g = setup({ capture })
     line(g, mate)

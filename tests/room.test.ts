@@ -394,6 +394,16 @@ describe('private premoves', () => {
     expect(r.game!.moves).toHaveLength(2)
     expect(r.game!.boards[0].last).toBe('e7e5')
   })
+  it('resolves a queued king capture against a mating move that ignores check', () => {
+    const r = started(3)
+    const moves = 'f2f3 e7e5 g2g4 c7c6 b1c3 a7a6 c3d5 a6a5 d5c7'.split(' ')
+    for (const [i, m] of moves.entries()) expect(move(r, i % 2, 0, m, i)).toBeUndefined()
+    expect(queue(r, 0, 0, 'c7e8', 9, 5000)).toBeUndefined()
+    expect(move(r, 1, 0, 'd8h4', 9)).toBeUndefined()
+    expect(r.game!.moves.slice(-2).map((m) => m.san)).toEqual(['Qh4', 'Nxe8'])
+    expect(r.game!.result).toMatchObject({ winner: 0, board: 0, reason: 'king' })
+    expect(move(r, 1, 0, 'h4e1', 11)).toBeTruthy()
+  })
   it('never plays past checkmate or carries a premove into a rematch', () => {
     const r = started(2)
     move(r, 0, 0, 'f2f3', 0)

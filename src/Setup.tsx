@@ -242,7 +242,11 @@ export function Controls({
           label="Checkmate"
           on={o.checkmate}
           change={(v) => setWin('checkmate', v)}
-          tip="A check with no legal escape wins immediately. Pieces already in a pocket can block a check."
+          tip={
+            o.capture
+              ? 'Mate wins immediately unless you ignore a check and leave your king open to capture.'
+              : 'A check with no legal escape wins immediately. Pieces already in a pocket can block a check.'
+          }
         />
         <Switch
           label="Capture the king"

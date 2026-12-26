@@ -110,7 +110,13 @@ export function Rules({ close }: { close: () => void }) {
         </p>
         <p>
           <strong>Capture the king</strong> lets players ignore threats. Check warnings are hidden, and
-          taking a king wins. When both switches are on, checkmate still ends the game immediately.
+          taking a king wins.
+        </p>
+        <p>
+          With both switches on, checkmate wins immediately with one exception. If you check your opponent
+          and they reply with mate while leaving their own king under attack, you can still capture their
+          king and win. Play something else and they can take yours. If their mating move gets their king
+          out of check, they win right away.
         </p>
         <p>
           With capture off you must answer check. With both off in timed Bughouse, you can wait for a piece

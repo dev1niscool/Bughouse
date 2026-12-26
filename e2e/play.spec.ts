@@ -1636,3 +1636,52 @@ test('a pocket drag crossing the opponent’s turn keeps tracking the pointer an
   await btn(p, 'Confirm resignation').click()
   await b.context().close()
 })
+
+for (const [name, index, ending, expectedWinner] of [
+  ['the knight takes the exposed king', 0, ['c7e8'], 'white'],
+  ['passing up the capture lets the queen win', 1, ['a2a3', 'h4e1'], 'black'],
+  ['ordinary mate wins immediately', 0, [], 'black'],
+] as const)
+  test('Bughouse with both switches on • ' + name, async ({ page: p, browser }) => {
+    test.setTimeout(90000)
+    await p.goto('./')
+    await btn(p, '2 players').click()
+    await expect(toggle(p, 'Checkmate')).toBeChecked()
+    await expect(toggle(p, 'Capture the king')).toBeChecked()
+    await lobby(p)
+    const friend = await guest(browser, p, 'Black A + White B')
+    const [white, black] = index ? [friend, p] : [p, friend]
+    await start(p)
+    await expect(board(friend, index)).toHaveAttribute('data-active', 'true')
+    const line = ending.length ? 'f2f3 e7e5 g2g4 c7c6 b1c3 a7a6 c3d5 a6a5 d5c7 d8h4' : 'f2f3 e7e5 g2g4 d8h4'
+    const moves = line.split(' ')
+    for (const [ply, uci] of [...moves, ...ending].entries()) {
+      const who = ply % 2 ? black : white
+      await expect(board(who, index)).toHaveAttribute('data-ply', String(ply))
+      if (ply === moves.length) {
+        for (const q of [p, friend]) {
+          await expect(btn(q, 'Resign')).toBeVisible()
+          await expect(board(q, index).locator('square.check')).toHaveCount(0)
+          await expect(q.locator('.moves')).toContainText('Qh4')
+          await expect(q.locator('.moves')).not.toContainText('Qh4#')
+        }
+      }
+      await move(who, uci.slice(0, 2), uci.slice(2), index)
+    }
+    for (const who of [white, black]) {
+      const won = who === (expectedWinner === 'white' ? white : black)
+      await expect(who.getByText(won ? 'You won' : 'You lost', { exact: true })).toBeVisible()
+      await expect(who.getByText(ending.length ? /by king capture/i : /by checkmate/i)).toBeVisible()
+    }
+    if (ending.length === 1) {
+      await btn(p, 'Analyze game').click()
+      await expect(board(p, index)).toHaveAttribute('data-ply', '10')
+      await move(p, 'a2', 'a3', index)
+      await move(p, 'h4', 'e1', index)
+      await expect(board(p, index)).toHaveAttribute('data-ply', '12')
+      await btn(p, 'Original moves').click()
+      await btn(p, 'Final position').click()
+      await expect(board(p, index)).toHaveAttribute('data-ply', '11')
+    }
+    await friend.context().close()
+  })

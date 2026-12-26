@@ -39,3 +39,16 @@ it('reopens the deciding board position before checkmate but can still display t
   expect(copy.moves.at(-1)!.san).toBe('Nc6')
   expect(game.moves.at(-1)!.san).toBe('Qh4#')
 })
+
+it('replays an ignored check and allows either king capture in analysis', () => {
+  const g = startGame(defaults(4), 1000)
+  const moves = 'f2f3 e7e5 g2g4 c7c6 b1c3 a7a6 c3d5 a6a5 d5c7 d8h4 c7e8'
+  for (const [i, m] of moves.split(' ').entries()) expect(play(g, 0, m, 1100 + i * 100)).toBe(true)
+  expect(startingStep(g, 11)).toBe(10)
+  const position = analyzeFrom(g, 10)
+  expect(position.result).toBeUndefined()
+  expect(position.moves.at(-1)?.san).toBe('Qh4')
+  const passed = tryMove(position, 0, 'a2a3')!
+  expect(tryMove(passed, 0, 'h4e1')?.result).toMatchObject({ winner: 1, reason: 'king' })
+  expect(g.result).toMatchObject({ winner: 0, reason: 'king' })
+})

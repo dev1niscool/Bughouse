@@ -21,7 +21,11 @@ Free, open-source Bughouse for 2–4 players and 1v1 Crazyhouse. Play by invite 
 
 In Bughouse, a capture puts that piece into your partner's pocket on the other board. In Crazyhouse it changes color and enters your own pocket. Drag a piece or tap it and tap the destination. Drops use a turn, require an empty square and can block check or deliver mate. Dragging from a pocket highlights the current target. Pawns can drop on ranks 2 through 7. Captured promoted pieces revert to pawns. A win on either Bughouse board ends the match.
 
-Bughouse starts with **Checkmate** and **Capture the king** both enabled. They are independent house rules. With king capture enabled, check warnings are hidden and players may leave a king exposed. Checkmate still wins immediately when enabled, using all legal defenses and currently held pieces. Disable king capture to require normal king safety. With both off, use timed Bughouse and wait for a partner piece if stuck. A flag or resignation loses the match. Crazyhouse starts with checkmate alone.
+Bughouse starts with **Checkmate** and **Capture the king** both enabled. With king capture enabled, check warnings are hidden and players may leave a king exposed. Checkmate accounts for defenses using pieces already in the pocket.
+
+**When both switches are on**, checkmate wins immediately with one exception. If you check your opponent and they reply with mate while leaving their own king under attack, you can still take their king and win. Play another move and they can take yours. If their mating move also gets them out of check, they win immediately.
+
+Disable king capture to require normal king safety. With both switches off, use timed Bughouse and wait for a partner piece if stuck. A flag or resignation loses the match. Crazyhouse starts with checkmate alone.
 
 Both White clocks start together. A setting of 3 + 2 gives each seat three minutes and adds two seconds per move. Simultaneous first flags for opposing teams, stalemate and unanimous human agreement are draws. Crazyhouse also draws on threefold repetition. See **How to play** in the app for details.
 
