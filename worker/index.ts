@@ -52,6 +52,12 @@ function end(ws: WebSocket, message: string) {
 }
 const userKey = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
+// A spectator joining or leaving never changes whether computers play.
+// Timed games keep running offline. Untimed games sleep without players.
+function computersActive(r: Room, online: Set<string>) {
+  return r.options.seconds > 0 || Object.values(r.seats).some((p) => !p.bot && online.has(p.key))
+}
+
 export class GameRoom extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
@@ -84,7 +90,7 @@ export class GameRoom extends DurableObject<Env> {
   private publish(r: Room, changed: boolean, exclude?: WebSocket) {
     const { current, online } = this.participants(exclude)
     if (changed) this.ctx.storage.kv.put('room', r)
-    this.schedule(r, current.size > 0)
+    this.schedule(r, computersActive(r, online))
     const now = Date.now()
     for (const [ws, p] of current) send(ws, { type: 'state', now, room: snapshot(r, p.key, online) })
   }
@@ -123,7 +129,7 @@ export class GameRoom extends DurableObject<Env> {
         return end(ws, 'This code is in use. Please create a new room.')
       session.guest = guest
       ws.serializeAttachment(session)
-      this.publish(room, created || wake(room, now, true))
+      this.publish(room, created || wake(room, now, computersActive(room, this.participants().online)))
       return
     }
     if (!room) return end(ws, 'Room expired.')
@@ -156,7 +162,7 @@ export class GameRoom extends DurableObject<Env> {
     if (!r) return
     const now = Date.now()
     if (now >= r.expires) return this.expire()
-    const occupied = this.participants().current.size > 0
+    const occupied = computersActive(r, this.participants().online)
     if (wake(r, now, occupied)) this.publish(r, true)
     else this.schedule(r, occupied)
   }

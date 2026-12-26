@@ -100,3 +100,21 @@ it('uses durable alarms for flag fall and expires old rooms', async () => {
   const empty = await runInDurableObject(stub, async (_, ctx) => ctx.storage.kv.get('room'))
   expect(empty).toBeUndefined()
 })
+it('keeps spectators from activating unattended untimed computers', async () => {
+  const stub = exports.GameRoom.getByName('WATCHERS')
+  await runInDurableObject(stub, async (_, ctx) => {
+    const { createRoom, act } = await import('../../src/game/room')
+    const host = { key: crypto.randomUUID(), name: 'Black' }
+    const start = Date.now() - 8000
+    const r = createRoom({ ...defaults(2), seconds: 0 }, host, start)
+    for (const cmd of [{ type: 'sit', seat: 'ab' }, { type: 'fill' }, { type: 'start' }] as const)
+      act(r, host, cmd, new Set([host.key]), start)
+    ctx.storage.kv.put('room', r)
+  })
+  const watcher = await connect('WATCHERS')
+  const state = await exchange(watcher, hello())
+  expect(state.room.you).toBeUndefined()
+  expect(state.room.game!.moves).toHaveLength(0)
+  const alarm = await runInDurableObject(stub, async (_, ctx) => ctx.storage.getAlarm())
+  expect(alarm).toBeGreaterThan(Date.now() + 3600000)
+})

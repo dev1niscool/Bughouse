@@ -45,6 +45,8 @@ export function useRoom(prefs: Preferences, notice: (s: string) => void) {
     let previous: View | undefined, retry: number | undefined
     let timeout: number | undefined
     const key = identify(code)
+    const guestName =
+      'Guest ' + String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(4, '0')
     const connect = () => {
       window.clearTimeout(retry)
       const socket = new WebSocket(endpoint + '/v1/' + code)
@@ -60,7 +62,7 @@ export function useRoom(prefs: Preferences, notice: (s: string) => void) {
           JSON.stringify({
             type: 'hello',
             key,
-            name: refs.current.prefs.name || 'Guest ' + key.slice(0, 4).toUpperCase(),
+            name: refs.current.prefs.name || guestName,
             create: creating.current,
           }),
         )

@@ -275,3 +275,13 @@ test('Crazyhouse can premove and queue a reserve drop while the opponent is thin
   await expect(btn(p, 'New game')).toBeVisible()
   await b.context().close()
 })
+
+test('a public guest name does not reuse any part of the seat identifier', async ({ page: p }) => {
+  await p.addInitScript(() => {
+    const id = crypto.randomUUID()
+    crypto.randomUUID = () => ('dead' + id.slice(4)) as ReturnType<Crypto['randomUUID']>
+  })
+  await p.goto('./')
+  await lobby(p)
+  await expect(p.locator('[data-seat="White A"]')).not.toContainText('Guest DEAD', { timeout: 1000 })
+})
