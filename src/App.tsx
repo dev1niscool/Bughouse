@@ -1,0 +1,372 @@
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import {
+  ArrowLeftRight,
+  CircleAlert,
+  LoaderCircle,
+  RotateCcw,
+  Undo2,
+  RefreshCcw,
+  MousePointer2,
+  X,
+} from 'lucide-react'
+import { Board } from './Board'
+import { Header } from './Header'
+import { Lobby, Playing, Finished } from './Room'
+import { Join, Setup } from './Setup'
+import { defaults, play, startGame, type Options, type Game } from './game/match'
+import { seatBoard, seatFor, type View } from './game/room'
+import { clickSound, initial, palettes, read, replay, save, unlockSound, type Preferences } from './user'
+import { useRoom } from './useRoom'
+import { IconButton } from './ui'
+import { reasons } from './results'
+
+function Title({ game, i, view }: { game: Game; i: number; view?: View }) {
+  const o = game.options
+  const yourBoard = view?.you
+    ? seatBoard(view.you) === i || (o.players === 3 && view.you === 'aw')
+    : i === 0 || o.players === 3
+  const descriptor = view && !view.you ? '' : yourBoard ? 'Your board' : 'Partner’s board'
+  return (
+    <div className="board-title">
+      <span>{i ? 'B' : 'A'}</span>
+      <h2>{o.players === 2 ? 'Crazyhouse' : descriptor || 'Board ' + (i ? 'B' : 'A')}</h2>
+    </div>
+  )
+}
+
+function useStart(game: Game | undefined, offset: number) {
+  const [, setTick] = useState(Date.now)
+  const at = game?.started
+  useEffect(() => {
+    if (!at) return
+    setTick(Date.now())
+    const timer = window.setInterval(() => {
+      const now = Date.now()
+      setTick(now)
+      if (now + offset >= at) window.clearInterval(timer)
+    }, 50)
+    return () => window.clearInterval(timer)
+  }, [at, offset])
+  return game && !game.result ? Math.max(0, Math.ceil((game.started - Date.now() - offset) / 1000)) : 0
+}
+
+export function App() {
+  const [prefs, setPrefs] = useState<Preferences>(() => ({ ...initial, ...read('preferences', {}) }))
+  const [options, configure] = useState<Options>(() => defaults(4))
+  const [demo, setDemo] = useState(() => startGame(options, 0))
+  const [review, setReview] = useState<View>()
+  const [step, setStep] = useState<number>()
+  const [flip, setFlip] = useState(false)
+  const [mobile, showBoard] = useState(0)
+  const [joining, join] = useState(false)
+  const [toast, setToast] = useState('')
+  const wait = useRef<number | undefined>(undefined)
+  function notice(message: string) {
+    setToast(message)
+    window.clearTimeout(wait.current)
+    wait.current = window.setTimeout(() => setToast(''), 3000)
+  }
+  const conn = useRoom(prefs, notice)
+  const { code, online, failed, send, offset } = conn
+  const view = review ?? conn.view
+  const live = !!view?.game && !view.game.result
+  const countdown = useStart(view?.game, offset)
+  const current = step ?? view?.game?.moves.length ?? 0
+  const game = useMemo(
+    () =>
+      view?.game
+        ? replay(view.game, Math.min(view.game.moves.length, current))
+        : view
+          ? startGame(view.options, 0)
+          : demo,
+    [view, demo, current],
+  )
+  const home = !view && !code
+  const active = home ? !demo.result : live && online && !countdown
+  const settings = view?.options ?? options
+  const single = game.boards.length === 1
+  const [light, dark] = palettes[prefs.board] ?? palettes.Brown
+  const vars = { '--square-light': light, '--square-dark': dark } as CSSProperties
+  useEffect(() => {
+    setStep(undefined)
+    setFlip(false)
+    showBoard(view?.you ? seatBoard(view.you) : 0)
+  }, [code, view?.round, view?.you, review, live, single])
+  useEffect(() => {
+    if (live) window.scrollTo(0, 0)
+  }, [live])
+  useEffect(() => {
+    document.documentElement.classList.toggle('light', prefs.light)
+    const sound = () => {
+      if (prefs.sound) unlockSound()
+    }
+    window.addEventListener('pointerdown', sound)
+    return () => window.removeEventListener('pointerdown', sound)
+  }, [prefs])
+  useEffect(() => {
+    const yourTurn = view?.game?.boards.some((b, i) => seatFor(settings.players, i, b.turn) === view.you)
+    document.title =
+      (live && yourTurn ? 'Your move • ' : '') +
+      (single ? 'Crazyhouse' : 'Bughouse') +
+      (code ? ' • ' + code : ' • Play online')
+  }, [code, live, single, settings, view])
+  function updatePrefs(p: Preferences) {
+    if (code && view?.you && p.name !== prefs.name) send({ type: 'rename', name: p.name || 'Guest' })
+    setPrefs(p)
+    save('preferences', p)
+  }
+  function reset(next = options) {
+    setDemo(startGame(next, 0))
+    setStep(undefined)
+  }
+  function change(next: Options) {
+    if (
+      next.players !== options.players ||
+      next.capture !== options.capture ||
+      next.checkmate !== options.checkmate
+    ) {
+      reset(next)
+      setFlip(false)
+    } else {
+      const ms = next.seconds * 1000
+      setDemo({
+        ...demo,
+        options: next,
+        moves: demo.moves.map((m) => ({ ...m, ms })),
+        boards: demo.boards.map((b) => ({ ...b, remaining: { white: ms, black: ms } })),
+      })
+    }
+    configure(next)
+  }
+  function move(i: number, uci: string) {
+    if (!active) return
+    if (home) {
+      setDemo((before) => {
+        const g = structuredClone(before)
+        // A practice move does not consume or earn time.
+        g.options = { ...g.options, increment: 0 }
+        if (!play(g, i, uci, 0)) return before
+        g.options = before.options
+        return g
+      })
+      if (prefs.sound) clickSound()
+    } else if (view?.game) {
+      send({ type: 'move', board: i, ply: game.boards[i].ply, uci, round: view.round })
+    }
+  }
+  function homePage() {
+    if (code) conn.leave()
+    setReview(undefined)
+    setStep(undefined)
+    reset()
+    window.scrollTo(0, 0)
+  }
+  function undo() {
+    const copy = replay({ ...demo, options: { ...options, increment: 0 } }, demo.moves.length - 1)
+    copy.options = options
+    setDemo(copy)
+  }
+  const roomProps = view ? { v: view, send, leave: homePage } : undefined
+  return (
+    <div className="site" style={vars}>
+      <Header
+        prefs={prefs}
+        change={updatePrefs}
+        reviewing={!!review}
+        inGame={!!code}
+        play={() => {
+          if (review) homePage()
+          else window.scrollTo({ top: 0, behavior: 'smooth' })
+        }}
+        review={(v) => {
+          setStep(undefined)
+          setReview(v)
+          window.scrollTo(0, 0)
+        }}
+      />
+      <main
+        className={
+          'workspace' +
+          (single ? ' solo' : '') +
+          (home ? ' home' : '') +
+          (view && !view.game ? ' waiting' : '')
+        }
+      >
+        <div className="arena">
+          {!single && (
+            <div className="mobile-tabs">
+              {game.boards.map((b, i) => {
+                const turn = live && view?.you === seatFor(settings.players, i, b.turn)
+                return (
+                  <button
+                    key={i}
+                    aria-label={'Board ' + (i === 0 ? 'A' : 'B')}
+                    aria-pressed={mobile === i}
+                    onClick={() => showBoard(i)}
+                  >
+                    <span>{i === 0 ? 'Board A' : 'Board B'}</span>
+                    {turn && <b>Your turn</b>}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+          <div className="boards">
+            {game.boards.map((_, i) => (
+              <div
+                className={'board-stack' + (mobile === i ? ' visible' : '')}
+                key={i + '-' + (code || 'demo') + '-' + (view?.round || 0) + '-' + (single ? 'c' : 'b')}
+              >
+                {!single && <Title view={view} i={i} game={game} />}
+                <Board
+                  i={i}
+                  prefs={prefs}
+                  game={game}
+                  flipped={flip}
+                  live={live}
+                  view={view}
+                  active={active}
+                  offset={offset}
+                  revision={conn.revision}
+                  onMove={(uci) => move(i, uci)}
+                />
+                {countdown > 0 && (
+                  <div className="countdown">
+                    <span>{countdown}</span>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+          <div className="board-tools">
+            {home ? (
+              <div className="practice-label">
+                {demo.result ? (
+                  <strong>
+                    {demo.result.winner === null ? 'Draw' : 'Game over'} by {reasons[demo.result.reason]}
+                  </strong>
+                ) : (
+                  <>
+                    <MousePointer2 />
+                    {demo.moves.length
+                      ? demo.moves.at(-1)?.san + ' · Practice'
+                      : single
+                        ? 'Try a move on the board'
+                        : 'Try a move on either board'}
+                  </>
+                )}
+              </div>
+            ) : (
+              <div className="practice-label">
+                {review
+                  ? 'Game review'
+                  : code && (
+                      <>
+                        <span className={'status-dot' + (online ? '' : ' reconnect')} />
+                        {online ? 'Connected' : 'Reconnecting…'}
+                      </>
+                    )}
+              </div>
+            )}
+            <div>
+              <button
+                className="text-btn"
+                aria-label="Flip boards"
+                title="Flip boards"
+                onClick={() => setFlip(!flip)}
+              >
+                <ArrowLeftRight />
+                <span>Flip</span>
+              </button>
+              {home && (
+                <>
+                  <button
+                    className="text-btn"
+                    aria-label="Undo move"
+                    title="Undo move"
+                    onClick={undo}
+                    disabled={!demo.moves.length}
+                  >
+                    <Undo2 />
+                    <span>Undo</span>
+                  </button>
+                  <button
+                    className="text-btn"
+                    aria-label="Reset boards"
+                    title="Reset boards"
+                    onClick={() => reset()}
+                    disabled={!demo.moves.length}
+                  >
+                    <RotateCcw />
+                    <span>Reset</span>
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+        {home ? (
+          <Setup
+            options={options}
+            change={change}
+            create={() => {
+              reset()
+              conn.open(options)
+            }}
+            join={() => join(true)}
+          />
+        ) : failed ? (
+          <section className="panel lost">
+            <CircleAlert />
+            <h2>Room unavailable</h2>
+            <p>{failed}</p>
+            <button className="primary" onClick={conn.retry}>
+              <RefreshCcw />
+              Retry
+            </button>
+            <button className="text-btn" onClick={homePage}>
+              Back to play
+            </button>
+          </section>
+        ) : !view || !roomProps ? (
+          <section className="panel lost">
+            <LoaderCircle className="spin" />
+            <h2>Connecting…</h2>
+            <button className="text-btn" onClick={homePage}>
+              Cancel
+            </button>
+          </section>
+        ) : !view.game ? (
+          <Lobby {...roomProps} code={code} notice={notice} />
+        ) : view.game.result ? (
+          <Finished {...roomProps} reviewing={!!review} current={current} go={setStep} />
+        ) : (
+          <Playing {...roomProps} />
+        )}
+      </main>
+      {joining && (
+        <Join
+          close={() => join(false)}
+          join={(id) => {
+            join(false)
+            conn.open(undefined, id)
+          }}
+        />
+      )}
+      {toast && (
+        <div className="toast" role="status">
+          {toast}
+          <IconButton label="Dismiss" onClick={() => setToast('')}>
+            <X size={14} />
+          </IconButton>
+        </div>
+      )}
+      {code && view && !online && !failed && (
+        <div className="toast" role="status">
+          <LoaderCircle className="spin" />
+          Reconnecting to room…
+        </div>
+      )}
+    </div>
+  )
+}

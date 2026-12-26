@@ -1,0 +1,23 @@
+import type { View } from './game/room'
+import { team } from './game/room'
+import type { Result } from './game/match'
+
+export const reasons: Record<Result['reason'], string> = {
+  flag: 'time',
+  king: 'king capture',
+  checkmate: 'checkmate',
+  resign: 'resignation',
+  stalemate: 'stalemate',
+  agreement: 'agreement',
+  repetition: 'repetition',
+  limit: 'move limit',
+}
+export function outcome(v: View) {
+  const result = v.game?.result
+  if (!result || result.winner === null) return 'Draw'
+  if (v.you) return team(v.you) === result.winner ? 'You won' : 'You lost'
+  return (
+    (v.options.players === 2 ? (result.winner === 0 ? 'White' : 'Black') : 'Team ' + (result.winner + 1)) +
+    ' won'
+  )
+}

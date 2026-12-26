@@ -1,0 +1,277 @@
+import { test, expect, type Browser, type Page } from '@playwright/test'
+
+const btn = (p: Page, name: string) => p.getByRole('button', { name, exact: true })
+const toggle = (p: Page, name: string) => p.getByRole('switch', { name, exact: true })
+function board(p: Page, i = 0) {
+  return p.locator('[data-board="' + i + '"]')
+}
+async function point(p: Page, sq: string, i = 0) {
+  const b = board(p, i)
+  const box = await b.locator('cg-board').boundingBox()
+  if (!box) throw new Error('Board invisible')
+  const w = (await b.getAttribute('data-orientation')) === 'white'
+  const file = sq.charCodeAt(0) - 97
+  const rank = Number(sq[1]) - 1
+  return {
+    x: box.x + ((w ? file + 0.5 : 7.5 - file) * box.width) / 8,
+    y: box.y + ((w ? 7.5 - rank : rank + 0.5) * box.height) / 8,
+  }
+}
+async function square(p: Page, sq: string, i = 0, touch = false) {
+  const { x, y } = await point(p, sq, i)
+  if (touch) await p.touchscreen.tap(x, y)
+  else await p.mouse.click(x, y)
+}
+async function move(p: Page, from: string, to: string, i = 0, drag = false, touch = false) {
+  const ply = Number(await board(p, i).getAttribute('data-ply'))
+  if (drag) {
+    const start = await point(p, from, i),
+      end = await point(p, to, i)
+    await p.mouse.move(start.x, start.y)
+    await p.mouse.down()
+    await p.mouse.move(end.x, end.y, { steps: 12 })
+    await p.mouse.up()
+  } else {
+    await square(p, from, i, touch)
+    await square(p, to, i, touch)
+  }
+  await expect(board(p, i)).toHaveAttribute('data-ply', String(ply + 1))
+}
+async function lobby(p: Page) {
+  await btn(p, 'Create room').click()
+  await expect(btn(p, 'Copy invite link')).toBeVisible()
+  expect(new URL(p.url()).hash).toMatch(/^#room\/[A-Z2-9]{8}$/)
+}
+async function guest(browser: Browser, host: Page, seat: string, byCode = false) {
+  const context = await browser.newContext({ viewport: { width: 1366, height: 820 } })
+  const p = await context.newPage()
+  if (byCode) {
+    await p.goto(new URL('.', host.url()).href)
+    await btn(p, 'Join room').click()
+    await p.getByLabel('Room code or link').fill(new URL(host.url()).hash.slice(6).toLowerCase())
+    await btn(p, 'Join').click()
+  } else await p.goto(host.url())
+  await btn(p, 'Join as ' + seat).click()
+  await expect(p.locator('[data-seat="' + seat + '"]')).toContainText(/you/i)
+  return p
+}
+async function start(p: Page) {
+  await btn(p, 'Start game').click()
+  await expect(btn(p, 'Resign')).toBeVisible()
+  await expect(board(p)).toHaveAttribute('data-active', 'true')
+}
+
+test('lobby, independent switches, custom clocks, guest and display preferences', async ({ page: p }) => {
+  await p.goto('./')
+  await expect(p.locator('cg-board')).toHaveCount(2)
+  await expect(toggle(p, 'Checkmate')).toBeChecked()
+  await expect(toggle(p, 'Capture the king')).toBeChecked()
+  await toggle(p, 'Checkmate').click()
+  await toggle(p, 'Capture the king').click()
+  await expect(toggle(p, 'Checkmate')).not.toBeChecked()
+  await expect(toggle(p, 'Capture the king')).not.toBeChecked()
+  await btn(p, 'Custom').click()
+  await p.getByLabel('Minutes per side').fill('7')
+  await p.getByLabel('Increment in seconds').fill('4')
+  await btn(p, 'Apply').click()
+  await expect(board(p).getByText('07:00')).toHaveCount(2)
+  await btn(p, 'Crazyhouse').click()
+  await expect(p.locator('cg-board')).toHaveCount(1)
+  await expect(toggle(p, 'Checkmate')).toBeChecked()
+  await expect(toggle(p, 'Capture the king')).not.toBeChecked()
+  await btn(p, 'Settings').click()
+  await btn(p, 'Green').click()
+  await toggle(p, 'Coordinates').click()
+  await btn(p, 'Close').click()
+  await btn(p, 'Edit guest name').click()
+  await p.getByLabel('Display name').fill('Lin')
+  await btn(p, 'Save').click()
+  await p.reload()
+  await expect(btn(p, 'Edit guest name')).toContainText('Lin')
+  await expect(p.locator('coords')).toHaveCount(0)
+  await btn(p, 'How to play').click()
+  await expect(p.getByRole('dialog')).toContainText(/promot/i)
+})
+
+test('free play supports dragging, clicks, transfer, drop, undo, reset and flip', async ({ page: p }) => {
+  await p.goto('./')
+  await expect(board(p)).toHaveAttribute('data-ply', '0')
+  await move(p, 'e2', 'e4', 0, true)
+  await move(p, 'd7', 'd5')
+  await move(p, 'e4', 'd5')
+  await move(p, 'e2', 'e4', 1)
+  await board(p, 1).getByRole('button', { name: 'Drop black pawn' }).click()
+  await square(p, 'e5', 1)
+  await expect(board(p, 1)).toHaveAttribute('data-ply', '2')
+  await btn(p, 'Undo move').click()
+  await expect(board(p, 1)).toHaveAttribute('data-ply', '1')
+  await btn(p, 'Reset boards').click()
+  await expect(board(p)).toHaveAttribute('data-ply', '0')
+  await btn(p, 'Flip boards').click()
+  await expect(board(p)).toHaveAttribute('data-orientation', 'black')
+  await move(p, 'g1', 'f3')
+})
+
+test('offers underpromotion for a pawn and shows its marker', async ({ page: p }) => {
+  await p.goto('./')
+  await btn(p, 'Crazyhouse').click()
+  for (const m of ['a2a4', 'h7h5', 'a4a5', 'h5h4', 'a5a6', 'h4h3', 'a6b7', 'h3g2'])
+    await move(p, m.slice(0, 2), m.slice(2))
+  await square(p, 'b7')
+  await square(p, 'a8')
+  await btn(p, 'Promote to knight').click()
+  await expect(p.locator('.promoted.white.knight')).toHaveCount(1)
+})
+
+for (const n of [3, 4])
+  test(
+    n + ' player Bughouse • real seats, partner transfer, reconnect, resignation & rematch',
+    async ({ page: p, browser }) => {
+      await p.goto('./')
+      if (n === 3) await btn(p, '3 players').click()
+      await lobby(p)
+      const b = await guest(browser, p, 'Black A', true)
+      const c = await guest(browser, p, 'White B')
+      const d = n === 4 ? await guest(browser, p, 'Black B') : p
+      const people = [...new Set([p, b, c, d])]
+      await start(p)
+      await Promise.all([move(p, 'e2', 'e4'), move(c, 'g2', 'g4', 1)])
+      await expect(board(b)).toHaveAttribute('data-ply', '1')
+      await move(b, 'd7', 'd5')
+      await expect(board(p)).toHaveAttribute('data-ply', '2')
+      await move(p, 'e4', 'd5')
+      await board(d, 1).getByRole('button', { name: 'Drop black pawn' }).click()
+      await square(d, 'e5', 1)
+      for (const player of people) await expect(board(player, 1)).toHaveAttribute('data-ply', '2')
+      if (n === 4) {
+        await p.getByLabel('Message your partner').fill('Need a knight')
+        await p.getByLabel('Message your partner').press('Enter')
+        await expect(d.getByText(/Need a knight/)).toBeVisible()
+        await expect(b.getByText(/Need a knight/)).toHaveCount(0)
+      }
+      await b.reload()
+      await expect(board(b)).toHaveAttribute('data-ply', '3')
+      await move(b, 'd8', 'd5')
+      await btn(b, 'Resign').click()
+      await btn(b, 'Confirm resignation').click()
+      for (const player of people) {
+        await expect(player.getByText(/by resignation/i)).toBeVisible()
+        await btn(player, 'Rematch').click()
+      }
+      for (const player of people) await expect(board(player, 1)).toHaveAttribute('data-ply', '0')
+      await expect(board(p)).toHaveAttribute('data-active', 'true')
+      await btn(p, 'Resign').click()
+      await btn(p, 'Confirm resignation').click()
+      await expect(btn(p, 'New game')).toBeVisible()
+      for (const player of people.slice(1)) await player.context().close()
+    },
+  )
+
+test('Crazyhouse ends on checkmate, saves the game and plays back the line', async ({
+  page: p,
+  browser,
+}) => {
+  await p.goto('./')
+  await btn(p, 'Crazyhouse').click()
+  await lobby(p)
+  const b = await guest(browser, p, 'Black')
+  await start(p)
+  for (const [i, m] of ['f2f3', 'e7e5', 'g2g4', 'd8h4'].entries()) {
+    const who = i % 2 ? b : p
+    await expect(board(who)).toHaveAttribute('data-ply', String(i))
+    await move(who, m.slice(0, 2), m.slice(2))
+  }
+  await expect(p.getByText(/by checkmate/i)).toBeVisible()
+  await expect(b.getByText(/by checkmate/i)).toBeVisible()
+  await btn(p, 'New game').click()
+  await btn(p, 'Game history').click()
+  await p
+    .getByRole('button', { name: /Review Crazyhouse/ })
+    .first()
+    .click()
+  await expect(board(p)).toHaveAttribute('data-ply', '4')
+  await btn(p, 'Previous move').click()
+  await expect(board(p)).toHaveAttribute('data-ply', '3')
+  await b.context().close()
+})
+
+test('mobile can reach partner board, play with touch and start with computers', async ({
+  browser,
+  baseURL,
+}) => {
+  const p = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  await p.goto(baseURL!)
+  expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  await btn(p, '3 players').click()
+  await lobby(p)
+  await btn(p, 'Fill with computers').click()
+  await start(p)
+  await move(p, 'e2', 'e4', 0, false, true)
+  await btn(p, 'Board B').click()
+  await expect(board(p, 1)).toBeVisible()
+  await expect(board(p, 1)).toHaveAttribute('data-ply', '1')
+  await move(p, 'e7', 'e5', 1, false, true)
+  expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  await btn(p, 'Resign').click()
+  await btn(p, 'Confirm resignation').click()
+  await expect(btn(p, 'New game')).toBeVisible()
+})
+
+test('practice undo keeps earlier moves after shortening the clock', async ({ page: p }) => {
+  await p.goto('./')
+  await move(p, 'e2', 'e4')
+  await move(p, 'e7', 'e5')
+  await btn(p, '1 + 0').click()
+  await btn(p, 'Undo move').click()
+  await expect(board(p)).toHaveAttribute('data-ply', '1', { timeout: 1200 })
+  await expect(board(p).getByText('01:00')).toHaveCount(2)
+})
+
+test('two friends can play Bughouse against each other with two computers and capture an exposed king', async ({
+  page: p,
+  browser,
+}) => {
+  await p.goto('./')
+  await lobby(p)
+  const b = await guest(browser, p, 'Black A')
+  await btn(p, 'Fill with computers').click()
+  await start(p)
+  for (const [i, m] of ['e2e4', 'd7d5', 'f1b5', 'a7a6', 'b5e8'].entries()) {
+    const who = i % 2 ? b : p
+    await expect(board(who)).toHaveAttribute('data-ply', String(i))
+    await expect(board(who).locator('square.check')).toHaveCount(0)
+    await move(who, m.slice(0, 2), m.slice(2))
+  }
+  for (const player of [p, b]) await expect(player.getByText(/by king capture/i)).toBeVisible()
+  await b.context().close()
+})
+
+test('Crazyhouse can premove and queue a reserve drop while the opponent is thinking', async ({
+  page: p,
+  browser,
+}) => {
+  await p.goto('./')
+  await btn(p, 'Crazyhouse').click()
+  await lobby(p)
+  const b = await guest(browser, p, 'Black')
+  await start(p)
+  await expect(board(b)).toHaveAttribute('data-active', 'true')
+  await square(b, 'd7')
+  await square(b, 'd5')
+  await expect(board(b).locator('square.current-premove')).toHaveCount(2)
+  await square(p, 'e2')
+  await square(p, 'e4')
+  await expect(board(p)).toHaveAttribute('data-ply', '2')
+  await move(p, 'e4', 'd5')
+  await board(p).getByRole('button', { name: 'Drop white pawn' }).click()
+  await square(p, 'e5')
+  await expect(board(p).locator('.queued')).toBeVisible()
+  await square(b, 'd8')
+  await square(b, 'd5')
+  await expect(board(b)).toHaveAttribute('data-ply', '5')
+  await expect(board(p).getByRole('button', { name: 'Drop white pawn' })).toBeDisabled()
+  await btn(b, 'Resign').click()
+  await btn(b, 'Confirm resignation').click()
+  await expect(btn(p, 'New game')).toBeVisible()
+  await b.context().close()
+})

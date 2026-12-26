@@ -1,0 +1,336 @@
+import { useState } from 'react'
+import {
+  BookOpen,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  ExternalLink,
+  History,
+  Settings,
+  UserRound,
+  Volume2,
+  VolumeX,
+} from 'lucide-react'
+import { cleanName, type View } from './game/room'
+import { palettes, read, save, speed, unlockSound, variant, type Preferences } from './user'
+import { Dialog, IconButton, Switch } from './ui'
+import { outcome } from './results'
+
+const source = 'https://github.com/dev1niscool/Bughouse'
+type Menu = 'name' | 'settings' | 'history' | 'rules' | undefined
+
+export function Rules({ close }: { close: () => void }) {
+  return (
+    <Dialog title="How to play" close={close}>
+      <div className="instructions">
+        <h3>Play with friends</h3>
+        <p>
+          Choose a variant and create a room. Share the invite link or code, choose seats, then start when
+          everyone is connected. You can fill empty seats with computers.
+        </p>
+        <h3>Bughouse</h3>
+        <p>
+          Two games run at the same time. White on A partners Black on B. The other two players form the
+          opposing team. A win on either board wins the whole match.
+        </p>
+        <p>
+          Capture a piece to send it to your partner’s pocket. Ask your partner for pieces in team chat. In
+          a <strong>three-player game</strong>, one person plays White A and Black B, passing pieces between
+          their own boards.
+        </p>
+        <h3>Crazyhouse</h3>
+        <p>
+          Two players share one board. Captures switch color and go into your own pocket. Standard checkmate
+          is the default.
+        </p>
+        <h3>Moves and drops</h3>
+        <p>
+          Drag a piece or tap it and then its destination. Instead of moving, you can put a pocket piece on
+          any legal empty square. A drop can check, block or mate.
+        </p>
+        <p>
+          Pawns can’t drop on the first or eighth rank. A captured promoted piece becomes a pawn. A dropped
+          pawn can move two squares from its starting rank. Castling always needs a safe path and the
+          original unmoved king and rook.
+        </p>
+        <h3>Win conditions</h3>
+        <p>
+          <strong>Checkmate</strong> wins immediately if the opponent has no legal defense, including a drop
+          from the current pocket.
+        </p>
+        <p>
+          <strong>Capture the king</strong> lets players ignore threats. Check warnings are hidden, and
+          taking a king wins. When both switches are on, checkmate still ends the game immediately.
+        </p>
+        <p>
+          With capture off you must answer check. With both off in timed Bughouse, you can wait for a piece
+          if you have no escape. Clocks keep running.
+        </p>
+        <h3>Time and draws</h3>
+        <p>
+          3 + 2 means three minutes per player plus two seconds after each move. Both White clocks start
+          together. A flag or resignation loses the match, even if a player disconnects. Reopen the room in
+          the same browser to rejoin.
+        </p>
+        <p>
+          Stalemate, simultaneous first flags for opposing teams, or agreement by all human players draws
+          the match. Crazyhouse also draws on threefold repetition including pockets.
+        </p>
+        <h3>Practice</h3>
+        <p>
+          On the Play page, move for either side without a clock. Undo reverses the latest move on either
+          board. Online rooms always start from the normal starting position.
+        </p>
+        <p className="reference-links">
+          <a href="https://lichess.org/variant/crazyhouse" target="_blank" rel="noreferrer">
+            Lichess rules <ExternalLink />
+          </a>{' '}
+          <a href="https://en.wikipedia.org/wiki/Bughouse_chess#Rules" target="_blank" rel="noreferrer">
+            Bughouse rules <ExternalLink />
+          </a>
+        </p>
+      </div>
+    </Dialog>
+  )
+}
+
+function Appearance({
+  prefs: p,
+  change,
+  close,
+}: {
+  prefs: Preferences
+  change: (p: Preferences) => void
+  close: () => void
+}) {
+  return (
+    <Dialog title="Settings" close={close}>
+      <h3>Board color</h3>
+      <div className="palettes">
+        {Object.entries(palettes).map(([name, [a, b]]) => (
+          <button
+            key={name}
+            aria-pressed={p.board === name}
+            onClick={() => change({ ...p, board: name as Preferences['board'] })}
+          >
+            <i
+              style={{
+                background: 'conic-gradient(' + b + ' 25%, ' + a + ' 0 50%, ' + b + ' 0 75%, ' + a + ' 0)',
+                backgroundSize: '32px 32px',
+              }}
+            />
+            {name}
+          </button>
+        ))}
+      </div>
+      <div className="preferences">
+        <Switch label="Light theme" on={p.light} change={(v) => change({ ...p, light: v })} />
+        <Switch label="Coordinates" on={p.coords} change={(v) => change({ ...p, coords: v })} />
+        <Switch label="Legal move hints" on={p.hints} change={(v) => change({ ...p, hints: v })} />
+        <Switch
+          label="Premoves"
+          on={p.premoves}
+          change={(v) => change({ ...p, premoves: v })}
+          tip="Queue a move or pocket drop during your opponent’s turn. Right-click the board or press Escape to cancel."
+        />
+        <Switch label="Always promote to queen" on={p.queen} change={(v) => change({ ...p, queen: v })} />
+        <Switch label="Move sounds" on={p.sound} change={(v) => change({ ...p, sound: v })} />
+      </div>
+      <p className="detail">
+        Preferences and up to 30 completed games stay in this browser. Rooms expire after 24 hours of
+        inactivity.
+      </p>
+      <p className="reference-links">
+        <a href={source} target="_blank" rel="noreferrer">
+          Source code <ExternalLink />
+        </a>
+        <a href={source + '/blob/main/NOTICE.md'} target="_blank" rel="noreferrer">
+          Credits & licenses <ExternalLink />
+        </a>
+      </p>
+    </Dialog>
+  )
+}
+
+function Games({ close, review }: { close: () => void; review: (v: View) => void }) {
+  const [games, setGames] = useState(() => read<View[]>('history', []))
+  const [confirm, setConfirm] = useState(false)
+  return (
+    <Dialog title="Game history" close={close}>
+      <p className="detail">Your last 30 completed games on this device.</p>
+      {games.length === 0 ? (
+        <div className="empty">
+          <History size={32} />
+          <strong>No completed games yet</strong>
+          <span>Finish a room game to review it here.</span>
+        </div>
+      ) : (
+        <>
+          <div className="history-list">
+            {games.map((v) => (
+              <button
+                key={v.game!.started}
+                onClick={() => review(v)}
+                aria-label={
+                  'Review ' + variant(v.options) + ' ' + new Date(v.game!.started).toLocaleString()
+                }
+              >
+                <div>
+                  <b>
+                    {variant(v.options)} · {speed(v.options)}
+                  </b>
+                  <span>
+                    {new Date(v.game!.started).toLocaleString(undefined, {
+                      dateStyle: 'medium',
+                      timeStyle: 'short',
+                    })}
+                  </span>
+                </div>
+                <strong>{outcome(v)}</strong>
+                <ChevronRight />
+              </button>
+            ))}
+          </div>
+          <button
+            className="text-btn danger-text"
+            onClick={() => {
+              if (confirm) {
+                save('history', [])
+                setGames([])
+              } else setConfirm(true)
+            }}
+          >
+            {confirm ? 'Confirm clear history' : 'Clear history'}
+          </button>
+        </>
+      )}
+    </Dialog>
+  )
+}
+
+function Name({
+  prefs,
+  change,
+  close,
+}: {
+  prefs: Preferences
+  change: (p: Preferences) => void
+  close: () => void
+}) {
+  const [name, setName] = useState(prefs.name)
+  return (
+    <Dialog title="Guest profile" close={close} compact>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          change({ ...prefs, name: cleanName(name) })
+          close()
+        }}
+      >
+        <label className="field">
+          Display name
+          <input
+            data-focus
+            maxLength={20}
+            placeholder="Guest"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </label>
+        <p className="detail">Shown to players in your room. No account needed.</p>
+        <button className="primary wide">
+          <Check />
+          Save
+        </button>
+      </form>
+    </Dialog>
+  )
+}
+
+export function Header({
+  prefs,
+  change,
+  play,
+  review,
+  reviewing,
+  inGame,
+}: {
+  prefs: Preferences
+  change: (p: Preferences) => void
+  play: () => void
+  review: (v: View) => void
+  reviewing: boolean
+  inGame: boolean
+}) {
+  const [menu, open] = useState<Menu>()
+  const close = () => open(undefined)
+  return (
+    <>
+      <header className="masthead">
+        <div className="header-inner">
+          <button className="brand" aria-label="Bughouse home" onClick={play}>
+            <img src={import.meta.env.BASE_URL + 'mark.svg'} width="43" height="40" alt="" />
+            Bughouse
+          </button>
+          <nav>
+            <button className={reviewing ? '' : 'current'} onClick={play}>
+              Play
+            </button>
+            <button
+              className={reviewing ? 'current' : ''}
+              disabled={inGame}
+              aria-label="Game history"
+              onClick={() => open('history')}
+            >
+              <History />
+              <span>Game history</span>
+            </button>
+            <button onClick={() => open('rules')} aria-label="How to play">
+              <BookOpen />
+              <span>How to play</span>
+            </button>
+          </nav>
+          <div className="tools">
+            <IconButton
+              label={prefs.sound ? 'Mute sound' : 'Enable sound'}
+              onClick={() => {
+                if (!prefs.sound) unlockSound()
+                change({ ...prefs, sound: !prefs.sound })
+              }}
+            >
+              {prefs.sound ? <Volume2 /> : <VolumeX />}
+            </IconButton>
+            <IconButton label="Settings" onClick={() => open('settings')}>
+              <Settings />
+            </IconButton>
+            <span className="divider" />
+            <button
+              className="guest"
+              aria-label="Edit guest name"
+              title="Edit guest name"
+              onClick={() => open('name')}
+            >
+              <span>
+                <UserRound />
+              </span>
+              <b>{prefs.name || 'Guest'}</b>
+              <ChevronDown size={16} />
+            </button>
+          </div>
+        </div>
+      </header>
+      {menu === 'rules' && <Rules close={close} />}
+      {menu === 'settings' && <Appearance prefs={prefs} change={change} close={close} />}
+      {menu === 'name' && <Name prefs={prefs} change={change} close={close} />}
+      {menu === 'history' && (
+        <Games
+          close={close}
+          review={(v) => {
+            close()
+            review(v)
+          }}
+        />
+      )}
+    </>
+  )
+}

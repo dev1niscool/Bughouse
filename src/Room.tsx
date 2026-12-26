@@ -1,0 +1,496 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  Bot,
+  Check,
+  ChevronFirst,
+  ChevronLast,
+  ChevronLeft,
+  ChevronRight,
+  Circle,
+  Copy,
+  Flag,
+  Handshake,
+  Link2,
+  LogOut,
+  MessageSquare,
+  Play,
+  Plus,
+  RotateCcw,
+  Send,
+  Settings2,
+  Swords,
+  Trophy,
+  UsersRound,
+  X,
+} from 'lucide-react'
+import type { Game, Options } from './game/match'
+import { seatFor, seatsFor, seatTitle, team, type Command, type Seat, type View } from './game/room'
+import { Controls } from './Setup'
+import { outcome, reasons } from './results'
+import { speed, variant } from './user'
+import { Dialog, IconButton } from './ui'
+
+interface RoomProps {
+  v: View
+  send: (c: Command) => boolean
+  leave: () => void
+}
+
+function HostClaim({ v, send }: Pick<RoomProps, 'v' | 'send'>) {
+  if (v.host || !v.you || Object.values(v.seats).some((p) => p.host && p.online)) return null
+  return (
+    <button className="secondary wide" onClick={() => send({ type: 'host' })}>
+      Take over as host
+    </button>
+  )
+}
+function summary(o: Options) {
+  return (
+    [o.checkmate && 'Checkmate', o.capture && 'King capture'].filter(Boolean).join(' · ') ||
+    'Time or resignation'
+  )
+}
+function ruleLine(o: Options) {
+  return variant(o) + ' · ' + o.players + ' players · ' + speed(o)
+}
+
+export function Lobby({
+  v,
+  code,
+  send,
+  leave,
+  notice,
+}: RoomProps & { code: string; notice: (s: string) => void }) {
+  const [editing, edit] = useState<Options>()
+  const [copied, mark] = useState('')
+  const [invite, setInvite] = useState('')
+  const players = v.options.players,
+    seats = seatsFor(players)
+  const empty = seats.filter((s) => !v.seats[s])
+  const ready = seats.every((s) => v.seats[s]?.online)
+
+  async function copy(link: boolean) {
+    const data = link ? location.href : code
+    try {
+      await navigator.clipboard.writeText(data)
+      mark(data)
+      notice(link ? 'Invite link copied' : 'Room code copied')
+      window.setTimeout(() => mark(''), 1800)
+    } catch {
+      setInvite(data)
+    }
+  }
+
+  function row(s: Seat) {
+    const player = v.seats[s],
+      title = seatTitle(s, players)
+    return (
+      <div key={s} className={'seat' + (s === v.you ? ' mine' : '')} data-seat={title}>
+        <div>
+          <span className={'stone ' + s} />
+          {title}
+        </div>
+        {player ? (
+          <div>
+            {player.bot ? (
+              <Bot size={16} />
+            ) : (
+              <Circle className={player.online ? 'online' : 'away'} size={8} fill="currentColor" />
+            )}
+            <b title={player.name}>{player.name}</b>
+            {v.you === s && <small>You</small>}
+            {v.host && v.you !== s && (
+              <IconButton label={'Remove ' + title} onClick={() => send({ type: 'remove', seat: s })}>
+                <X />
+              </IconButton>
+            )}
+          </div>
+        ) : (
+          <div>
+            <button
+              className="text-btn"
+              aria-label={'Join as ' + title}
+              onClick={() => send({ type: 'sit', seat: s })}
+            >
+              {v.you ? 'Switch' : 'Join'}
+            </button>
+            {v.host && (
+              <IconButton label={'Add computer as ' + title} onClick={() => send({ type: 'bot', seat: s })}>
+                <Bot />
+              </IconButton>
+            )}
+          </div>
+        )}
+      </div>
+    )
+  }
+  return (
+    <section className="panel lobby">
+      <h2>
+        <UsersRound />
+        Game room
+        <span className="counter">
+          {seats.length - empty.length} / {players}
+        </span>
+      </h2>
+      <div className="invite">
+        <button
+          className="code"
+          onClick={() => copy(false)}
+          aria-label="Copy room code"
+          title="Copy room code"
+        >
+          {code}
+          {copied === code ? <Check /> : <Copy />}
+        </button>
+        <button aria-label="Copy invite link" onClick={() => copy(true)}>
+          {copied === location.href ? <Check /> : <Link2 />}Invite
+        </button>
+      </div>
+      <div className="summary">
+        <div>
+          <strong>{ruleLine(v.options)}</strong>
+          <span>{summary(v.options)}</span>
+        </div>
+        {v.host && (
+          <IconButton label="Edit room settings" onClick={() => edit(v.options)}>
+            <Settings2 />
+          </IconButton>
+        )}
+      </div>
+      <div className="seat-list">
+        {players === 2 ? (
+          <>
+            <h3>Players</h3>
+            {seats.map(row)}
+          </>
+        ) : (
+          [0, 1].map((t) => (
+            <div key={t}>
+              <h3>{players === 3 && t === 0 ? 'Solo player' : 'Team ' + (t + 1)}</h3>
+              {seats.filter((s) => team(s) === t).map(row)}
+            </div>
+          ))
+        )}
+      </div>
+      {!v.you && (
+        <p className="detail">
+          {empty.length ? 'Choose a seat to play.' : 'All seats are taken. You can watch this game.'}
+        </p>
+      )}
+      <div className="actions">
+        <HostClaim v={v} send={send} />
+        {v.host && v.you && (
+          <>
+            {empty.length > 0 && (
+              <button className="secondary" onClick={() => send({ type: 'fill' })}>
+                <Bot />
+                Fill with computers
+              </button>
+            )}
+            <button className="primary" disabled={!ready} onClick={() => send({ type: 'start' })}>
+              <Play />
+              Start game
+            </button>
+            {!ready && !empty.length && <p className="detail">Waiting for everyone to reconnect.</p>}
+          </>
+        )}
+        {!v.host && v.you && <p className="detail">Waiting for the host to start the game.</p>}
+        <button className="text-btn" onClick={leave}>
+          <LogOut />
+          Leave room
+        </button>
+      </div>
+      {editing && (
+        <Dialog title="Room settings" close={() => edit(undefined)} compact>
+          <Controls options={editing} change={edit} locked />
+          <button
+            className="primary wide"
+            onClick={() => {
+              send({ type: 'settings', options: editing })
+              edit(undefined)
+            }}
+          >
+            Save settings
+          </button>
+        </Dialog>
+      )}
+      {invite && (
+        <Dialog title="Share invite" compact close={() => setInvite('')}>
+          <label className="field">
+            Copy this invite
+            <input data-focus readOnly value={invite} onFocus={(e) => e.target.select()} />
+          </label>
+        </Dialog>
+      )}
+    </section>
+  )
+}
+
+function Moves({ game, current, go }: { game: Game; current?: number; go?: (i: number) => void }) {
+  const active = useRef<HTMLButtonElement>(null)
+  const list = useRef<HTMLDivElement>(null)
+  const selected = current ?? game.moves.length
+  const moves = game.moves.map((m, i) => ({ ...m, num: i + 1 }))
+  const lines = game.boards.map((_, i) => moves.filter((m) => m.board === i))
+  const rows = Math.ceil(Math.max(...lines.map((l) => l.length)) / 2)
+  useEffect(() => {
+    const el = active.current,
+      parent = list.current
+    if (!parent) return
+    if (!go) parent.scrollTop = parent.scrollHeight
+    else if (el) parent.scrollTop = el.offsetTop - parent.clientHeight / 2
+    else parent.scrollTop = 0
+  }, [selected, game.moves.length])
+  return (
+    <div className={'notation' + (lines.length === 1 ? ' single' : '')}>
+      <div className="notation-heading">
+        <span>#</span>
+        <span>{lines.length === 1 ? 'Moves' : 'Board A'}</span>
+        {lines.length === 2 && <span>Board B</span>}
+      </div>
+      <div className="moves" ref={list}>
+        {rows === 0 && <p>Moves will appear here</p>}
+        {Array.from({ length: rows }, (_, row) => (
+          <div className="notation-row" key={row}>
+            <span>{row + 1}</span>
+            {lines.map((line, i) => (
+              <div key={i}>
+                {[line[row * 2], line[row * 2 + 1]].map((m, j) =>
+                  m ? (
+                    <button
+                      key={j}
+                      className={m.num === selected ? 'chosen' : ''}
+                      ref={m.num === selected ? active : null}
+                      disabled={!go}
+                      onClick={() => go?.(m.num)}
+                    >
+                      {m.san}
+                    </button>
+                  ) : (
+                    <span key={j} />
+                  ),
+                )}
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function Chat({ v, send }: Pick<RoomProps, 'v' | 'send'>) {
+  const [text, set] = useState('')
+  const list = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (list.current) list.current.scrollTop = list.current.scrollHeight
+  }, [v.messages])
+  const crazy = v.options.players === 2
+  const partner = Object.entries(v.seats).find(
+    ([seat]) => v.you !== seat && (crazy || team(seat as Seat) === team(v.you!)),
+  )?.[1]
+  if (!partner || partner.bot) return null
+  return (
+    <section className="chat">
+      <h3>
+        <MessageSquare size={16} />
+        {crazy ? 'Game chat' : 'Team chat'}
+      </h3>
+      <div className="messages" ref={list}>
+        {!v.messages.length && (
+          <span>
+            {crazy ? 'Send your opponent a message.' : 'Only your partner can see these messages.'}
+          </span>
+        )}
+        {v.messages.map((m, i) => (
+          <p key={i}>
+            <strong>{v.you === m.from ? 'You' : v.seats[m.from]?.name}</strong> {m.text}
+          </p>
+        ))}
+      </div>
+      {!crazy && (
+        <div className="quick">
+          {['Sit', 'Go', 'Trade', 'Need ♞'].map((t) => (
+            <button onClick={() => send({ type: 'chat', text: t })} key={t}>
+              {t}
+            </button>
+          ))}
+        </div>
+      )}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (text.trim() && send({ type: 'chat', text })) set('')
+        }}
+      >
+        <input
+          maxLength={140}
+          aria-label={crazy ? 'Message your opponent' : 'Message your partner'}
+          placeholder={crazy ? 'Message opponent…' : 'Message partner…'}
+          value={text}
+          onChange={(e) => set(e.target.value)}
+        />
+        <button disabled={!text.trim()} aria-label="Send message">
+          <Send size={17} />
+        </button>
+      </form>
+    </section>
+  )
+}
+
+export function Playing({ v, send, leave }: RoomProps) {
+  const [confirm, setConfirm] = useState(false)
+  const g = v.game!
+  const yours = g.boards
+    .map((b, i) => (seatFor(g.options.players, i, b.turn) === v.you ? i : -1))
+    .filter((i) => i !== -1)
+  const draw = v.you && v.draw.includes(v.you)
+  const status = !v.you
+    ? 'Watching'
+    : yours.length === 2
+      ? 'Your move on both boards'
+      : yours.length
+        ? 'Your move' +
+          (v.options.players === 3 && v.you === 'aw' ? ' on ' + (yours[0] === 0 ? 'A' : 'B') : '')
+        : 'Opponent’s move'
+  return (
+    <section className="panel playing">
+      <h2>
+        <Swords />
+        {variant(v.options)}
+        <span className="counter">{speed(v.options)}</span>
+      </h2>
+      <div className="game-info">
+        <strong className={yours.length ? 'accent' : ''}>{status}</strong>
+        <span>{summary(v.options)}</span>
+      </div>
+      <Moves game={g} />
+      {v.you ? (
+        <>
+          <Chat v={v} send={send} />
+          <div className="actions">
+            {v.draw.length > 0 && (
+              <p className="detail">
+                {v.draw.length} {v.draw.length === 1 ? 'player wants' : 'players want'} a draw. A move
+                cancels the offer.
+              </p>
+            )}
+            <div className="match-actions">
+              <button className="secondary" onClick={() => send({ type: 'draw' })}>
+                <Handshake />
+                {draw ? 'Cancel offer' : v.draw.length ? 'Accept draw' : 'Offer draw'}
+              </button>
+              <button className="secondary resign" onClick={() => setConfirm(true)}>
+                <Flag />
+                Resign
+              </button>
+            </div>
+          </div>
+        </>
+      ) : (
+        <button className="text-btn" onClick={leave}>
+          Leave room
+        </button>
+      )}
+      {confirm && (
+        <Dialog title="Resign game?" close={() => setConfirm(false)} compact>
+          <p>
+            {v.options.players === 2 ? 'Your opponent will win.' : 'Your whole team will lose this match.'}
+          </p>
+          <button
+            className="primary danger wide"
+            onClick={() => {
+              send({ type: 'resign' })
+              setConfirm(false)
+            }}
+          >
+            Confirm resignation
+          </button>
+          <button className="text-btn wide" onClick={() => setConfirm(false)}>
+            Keep playing
+          </button>
+        </Dialog>
+      )}
+    </section>
+  )
+}
+
+export function Finished({
+  v,
+  send,
+  leave,
+  reviewing,
+  current,
+  go,
+}: RoomProps & { reviewing: boolean; current: number; go: (n: number) => void }) {
+  const g = v.game!,
+    result = g.result!,
+    last = g.moves.length
+  const voted = v.you && v.rematch.includes(v.you)
+  useEffect(() => {
+    const keys = (e: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]')) return
+      if (e.key === 'ArrowLeft') go(Math.max(0, current - 1))
+      if (e.key === 'ArrowRight') go(Math.min(last, current + 1))
+    }
+    window.addEventListener('keydown', keys)
+    return () => window.removeEventListener('keydown', keys)
+  }, [go, current, last])
+  return (
+    <section className="panel finished">
+      <h2>
+        <Trophy />
+        {outcome(v)}
+      </h2>
+      <div className="game-info">
+        <strong>
+          By {reasons[result.reason]}
+          {g.boards.length === 2 && result.winner !== null
+            ? ' on Board ' + (result.board === 0 ? 'A' : 'B')
+            : ''}
+        </strong>
+        <span>{ruleLine(v.options)}</span>
+      </div>
+      <Moves game={g} current={current} go={go} />
+      <div className="review-controls">
+        <IconButton label="Starting position" disabled={!current} onClick={() => go(0)}>
+          <ChevronFirst />
+        </IconButton>
+        <IconButton label="Previous move" disabled={!current} onClick={() => go(current - 1)}>
+          <ChevronLeft />
+        </IconButton>
+        <span>
+          {current} / {last}
+        </span>
+        <IconButton label="Next move" disabled={current === last} onClick={() => go(current + 1)}>
+          <ChevronRight />
+        </IconButton>
+        <IconButton label="Final position" disabled={current === last} onClick={() => go(last)}>
+          <ChevronLast />
+        </IconButton>
+      </div>
+      <div className="actions">
+        {!reviewing && v.you && (
+          <>
+            <HostClaim v={v} send={send} />
+            <button className={voted ? 'secondary' : 'primary'} onClick={() => send({ type: 'rematch' })}>
+              <RotateCcw />
+              {voted ? 'Cancel rematch' : 'Rematch'}
+            </button>
+            {v.rematch.length > 0 && <p className="detail">Waiting for all players to accept.</p>}
+            {v.host && (
+              <button className="secondary" onClick={() => send({ type: 'lobby' })}>
+                Back to room
+              </button>
+            )}
+          </>
+        )}
+        <button className={reviewing || !v.you ? 'primary' : 'text-btn'} onClick={leave}>
+          <Plus />
+          New game
+        </button>
+      </div>
+    </section>
+  )
+}
