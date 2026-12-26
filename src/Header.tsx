@@ -92,6 +92,17 @@ export function Rules({ close }: { close: () => void }) {
           To cancel, tap the blue move by your clock or click the board. Escape clears both boards. You can
           turn premoves off in Settings.
         </p>
+        <h3>Takebacks</h3>
+        <p>
+          Select <strong>Takeback</strong> below the board to ask your opponent to undo your last move. If
+          they’ve replied, their reply comes back too. They can accept, decline or play on to dismiss the
+          request. You can cancel it. Computers accept automatically.
+        </p>
+        <p>
+          Clocks run while you decide. Accepting restores that board’s position and clocks and adjusts both
+          pockets. The other board keeps playing. If a partner has already used a captured piece, take back
+          that drop first.
+        </p>
         <h3>Win conditions</h3>
         <p>
           <strong>Checkmate</strong> wins immediately if the opponent has no legal defense, including a drop

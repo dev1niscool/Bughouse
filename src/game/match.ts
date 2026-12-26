@@ -48,6 +48,9 @@ export interface BoardState {
   since: number
   remaining: Record<Color, number>
   last?: string
+  // Reject stale commands even if a takeback returns to the same ply.
+  generation?: number
+  restarts?: Record<number, number>
 }
 export interface RecordMove {
   board: number

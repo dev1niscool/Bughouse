@@ -2756,3 +2756,92 @@ input:disabled {
   font-size: 12px;
   margin-top: 4px;
 }
+
+/* Preserve the same amount of board space before and during a request. */
+.takebacks,
+.takeback,
+.takeback > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.takebacks {
+  gap: 10px;
+}
+.takeback {
+  height: 34px;
+}
+.takeback button {
+  font-size: 13px;
+  color: var(--muted);
+  min-height: 32px;
+  gap: 5px;
+  padding-inline: 7px;
+}
+.takeback button:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.takeback.pending > span {
+  color: var(--text);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.takeback b {
+  font-size: 12px;
+  color: var(--accent);
+  margin-right: 2px;
+}
+.takeback .icon-btn {
+  width: 32px;
+  height: 32px;
+  background: var(--surface);
+}
+.takeback .icon-btn svg {
+  width: 17px;
+  height: 17px;
+}
+.takeback .accept {
+  color: var(--accent);
+  background: var(--tint);
+}
+.takeback .decline {
+  color: var(--danger);
+}
+@media (max-width: 700px) {
+  .takeback.other-tab {
+    display: none;
+  }
+  .board-tools:has(.takebacks) {
+    flex-wrap: wrap;
+  }
+  .board-tools:has(.takebacks) .requests {
+    order: 3;
+    width: 100%;
+    justify-content: center;
+  }
+  .takeback {
+    height: 38px;
+  }
+  .takeback button,
+  .takeback .icon-btn {
+    height: 36px;
+  }
+  .takeback .icon-btn {
+    width: 36px;
+  }
+  .mobile-tabs .incoming-takeback {
+    position: relative;
+    border-color: var(--accent);
+  }
+  .mobile-tabs .incoming-takeback:after {
+    content: '';
+    position: absolute;
+    top: 4px;
+    right: 5px;
+    border-radius: 100%;
+    height: 7px;
+    width: 7px;
+    background: var(--accent);
+  }
+}

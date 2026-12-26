@@ -30,6 +30,22 @@ function exchange(ws: WebSocket, command: object | string) {
   ws.send(typeof command === 'string' ? command : JSON.stringify(command))
   return reply
 }
+// A sync response follows all earlier frames on this socket. Using it as
+// a barrier avoids any time-based guess about when a message will arrive.
+function drain(ws: WebSocket) {
+  return new Promise<void>((resolve) => {
+    function read(e: MessageEvent) {
+      const frame = JSON.parse(String(e.data))
+      if (frame.type === 'sync') {
+        ws.removeEventListener('message', read)
+        resolve()
+      }
+    }
+    ws.addEventListener('message', read)
+    ws.send(JSON.stringify({ type: 'sync', t: Date.now() }))
+  })
+}
+
 const hello = (create = false) => ({
   type: 'hello',
   key: crypto.randomUUID(),
@@ -149,21 +165,6 @@ it('only sends private requests to the sender and partner, even with a spectator
     others.push(player)
   }
 
-  // A sync response follows all earlier frames on this socket. Using it as
-  // a barrier avoids any time-based guess about when a message will arrive.
-  function drain(ws: WebSocket) {
-    return new Promise<void>((resolve) => {
-      function read(e: MessageEvent) {
-        const frame = JSON.parse(String(e.data))
-        if (frame.type === 'sync') {
-          ws.removeEventListener('message', read)
-          resolve()
-        }
-      }
-      ws.addEventListener('message', read)
-      ws.send(JSON.stringify({ type: 'sync', t: Date.now() }))
-    })
-  }
   await drain(host)
   const start = await exchange(host, { type: 'start' })
   expect(start.room.game).toBeDefined()
@@ -315,4 +316,56 @@ it('limits bursts in Everyone chat without blocking the player from moving', asy
   const next = await exchange(host, { type: 'move', board: 0, uci: 'e2e4', ply: 0, round: 1 })
   expect(next.room.game!.moves[0].uci).toBe('e2e4')
   expect(next.room.everyone).toHaveLength(5)
+})
+
+it('persists an opponent-only takeback across hibernation and refuses stale moves after acceptance', async () => {
+  const code = 'UNDAACPT'
+  const white = await connect(code)
+  await exchange(white, hello(true))
+  const black = await connect(code)
+  await exchange(black, hello())
+  await exchange(black, { type: 'sit', seat: 'ab' })
+  const observer = await connect(code)
+  await exchange(observer, hello())
+  const stub = exports.GameRoom.getByName(code)
+  await runInDurableObject(stub, (_, state) => {
+    const r = state.storage.kv.get<Room>('room')!
+    r.game = startGame(r.options, Date.now() - 500)
+    r.round = 1
+    state.storage.kv.put('room', r)
+  })
+  await drain(white)
+  const move = { type: 'move', board: 0, ply: 0, round: 1, uci: 'e2e4' }
+  expect((await exchange(white, move)).room.game?.moves[0].san).toBe('e4')
+  await Promise.all([black, observer].map(drain))
+  const offers: Reply[] = []
+  for (const ws of [black, observer])
+    ws.addEventListener(
+      'message',
+      (e) => {
+        const value = JSON.parse(String(e.data))
+        if (value.type === 'state') offers.push(value)
+      },
+      { once: true },
+    )
+  const request = await exchange(white, { type: 'takeback', board: 0, ply: 1, round: 1 })
+  const pending = request.room.takebacks![0]
+  expect(pending).toMatchObject({ board: 0, from: 'aw', to: 'ab', plies: 1 })
+  await Promise.all([black, observer].map(drain))
+  expect(offers.find((o) => o.room.you === 'ab')?.room.takebacks).toEqual([pending])
+  const publicView = offers.find((o) => !o.room.you)!
+  expect(publicView.room.takebacks).toEqual([])
+  expect(JSON.stringify(publicView)).not.toContain(pending.id)
+  await evictDurableObject(stub)
+  const agree = { type: 'answerTakeback', id: pending.id, round: 1, accept: true }
+  expect((await exchange(observer, agree)).type).toBe('error')
+  expect((await exchange(white, agree)).type).toBe('error')
+  const restored = await exchange(black, agree)
+  expect(restored.room.game?.boards[0]).toMatchObject({ turn: 'white', ply: 0, generation: 1 })
+  expect(restored.room.takebacks).toEqual([])
+  await drain(white)
+  await evictDurableObject(stub)
+  expect((await exchange(white, move)).message).toMatch(/takeback/i)
+  const next = await exchange(white, { ...move, uci: 'd2d4', generation: 1 })
+  expect(next.room.game?.moves.map((m) => m.san)).toEqual(['d4'])
 })

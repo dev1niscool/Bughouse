@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react'
 import { Board } from './Board'
+import { Takebacks } from './Takebacks'
 import { analyzeFrom, startingStep, tryMove, type Analysis } from './analysis'
 import { Games, Header } from './Header'
 import { Lobby, Playing, Finished, Requests } from './Room'
@@ -134,6 +135,10 @@ export function App() {
   const last = timeline?.moves.length ?? 0
   const current = Math.min(last, step ?? last)
   const rewound = watching && current < last
+  // A removed move no longer indexes the same position in the spectator timeline.
+  useLayoutEffect(() => {
+    if (watching) setStep(undefined)
+  }, [watching, view?.game?.boards[0].generation, view?.game?.boards[1]?.generation])
   const game = useMemo(() => {
     if (timeline) return analysis ? analyzeFrom(timeline, current) : replay(timeline, current)
     return view ? startGame(view.options, 0) : demo
@@ -245,7 +250,14 @@ export function App() {
       })
       if (prefs.sound) clickSound()
     } else if (view?.game) {
-      send({ type: 'move', board: i, ply: game.boards[i].ply, uci, round: view.round })
+      send({
+        type: 'move',
+        board: i,
+        ply: game.boards[i].ply,
+        generation: game.boards[i].generation,
+        uci,
+        round: view.round,
+      })
     }
   }
   function homePage() {
@@ -309,6 +321,13 @@ export function App() {
                     key={i}
                     aria-label={'Board ' + (i === 0 ? 'A' : 'B')}
                     aria-pressed={mobile === i}
+                    className={
+                      live &&
+                      mobile !== i &&
+                      view?.takebacks?.some((t) => t.board === i && t.to === view.you)
+                        ? 'incoming-takeback'
+                        : ''
+                    }
                     onClick={() => showBoard(i)}
                   >
                     <span>{i === 0 ? 'Board A' : 'Board B'}</span>
@@ -340,6 +359,7 @@ export function App() {
                   <Title view={view} i={i} game={game} expand={home ? () => expandBoard(i) : undefined} />
                 )}
                 <Board
+                  key={view?.game?.boards[i]?.generation ?? 0}
                   i={i}
                   prefs={prefs}
                   game={game}
@@ -355,7 +375,14 @@ export function App() {
                     !!view?.you &&
                     live &&
                     online &&
-                    send({ type: 'premove', board: i, ply, uci, round: view.round })
+                    send({
+                      type: 'premove',
+                      board: i,
+                      ply,
+                      generation: game.boards[i].generation,
+                      uci,
+                      round: view.round,
+                    })
                   }
                 />
                 {countdown > 0 && (
@@ -408,8 +435,15 @@ export function App() {
                 ) : (
                   code && (
                     <>
-                      <span className={'status-dot' + (online ? '' : ' reconnect')} />
-                      <span className="network-label">{online ? 'Connected' : 'Reconnecting…'}</span>
+                      <span
+                        className={'status-dot' + (online ? '' : ' reconnect')}
+                        title={online ? 'Connected' : 'Reconnecting…'}
+                      />
+                      {view?.you && live && online ? (
+                        <Takebacks v={view} send={send} mobile={mobile} />
+                      ) : (
+                        <span className="network-label">{online ? 'Connected' : 'Reconnecting…'}</span>
+                      )}
                     </>
                   )
                 )}

@@ -47,6 +47,7 @@ export function useRoom(prefs: Preferences, notice: (s: string) => void) {
   const [revision, setRevision] = useState(0)
   const [attempt, setAttempt] = useState(0)
   const ws = useRef<WebSocket | null>(null)
+  const dismissedTakeback = useRef('')
   const alias = useRef('Guest')
   const creating = useRef<Options | undefined>(undefined)
   const refs = useRef({ prefs, notice })
@@ -146,6 +147,30 @@ export function useRoom(prefs: Preferences, notice: (s: string) => void) {
             next.game.moves.length > (previous?.game?.moves.length ?? 0)
           ) {
             clickSound(next.game.moves.at(-1)?.san.includes('x'))
+          }
+          if (ready && previous?.game && next.game && !next.game.result && previous.round === next.round) {
+            for (const [i, board] of next.game.boards.entries()) {
+              const before = previous.game.boards[i]
+              const where = next.game.boards.length === 1 ? '' : ' · Board ' + (i ? 'B' : 'A')
+              const was = previous.takebacks?.find((t) => t.board === i)
+              const offer = next.takebacks?.find((t) => t.board === i)
+              if (board.generation !== before.generation) refs.current.notice('Takeback accepted' + where)
+              else if (offer && offer.id !== was?.id && offer.to === next.you)
+                refs.current.notice(next.seats[offer.from]!.name + ' requested a takeback' + where)
+              else if (was && !offer && was.id !== dismissedTakeback.current) {
+                const changed = previous.game.moves.length !== next.game.moves.length
+                const offline = !next.seats[was.from]?.online || !next.seats[was.to]?.online
+                const reason =
+                  changed && board.ply === before.ply
+                    ? 'The other board needs this capture'
+                    : changed || offline
+                      ? 'Takeback expired'
+                      : was.from === next.you
+                        ? 'Takeback declined'
+                        : 'Takeback canceled'
+                refs.current.notice(reason + where)
+              }
+            }
           }
           if (ready && previous && next.you) {
             if (!next.game && next.swap?.to === next.you && previous.swap?.id !== next.swap.id) {
@@ -261,6 +286,7 @@ export function useRoom(prefs: Preferences, notice: (s: string) => void) {
       setRevision((t) => t + 1)
       return false
     }
+    if (cmd.type === 'answerTakeback' && !cmd.accept) dismissedTakeback.current = cmd.id
     const packet = cmd.type === 'sit' ? { ...cmd, name: refs.current.prefs.name || alias.current } : cmd
     ws.current.send(JSON.stringify(packet))
     return true

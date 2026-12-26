@@ -181,8 +181,17 @@ export function Board({
       setDrop(undefined)
       setPromote(undefined)
     }
+    // A partner's accepted takeback can remove the last piece of this type.
+    if (drop && controlled && !pos.pockets![controlled][drop]) {
+      dragging.current = null
+      setDrop(undefined)
+      setGhost(undefined)
+      setTarget(undefined)
+    }
     const waiting = pending.current
-    if (!premove || (waiting && b.ply > waiting.ply)) {
+    const missingDrop =
+      waiting?.uci[1] === '@' && controlled && !pos.pockets![controlled][charToRole(waiting.uci[0])!]
+    if (missingDrop || !premove || (waiting && b.ply > waiting.ply)) {
       clearQueue(!!canMove && !prefs.premoves)
       api.cancelPremove()
     } else if (waiting && waiting.uci[1] !== '@' && !api.state.premovable.current) {

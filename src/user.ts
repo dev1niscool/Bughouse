@@ -1,6 +1,6 @@
-import type { Game, Options } from './game/match'
-import { startGame, play, validOptions, variantOf } from './game/match'
+import { validOptions, variantOf, type Options } from './game/match'
 import type { View } from './game/room'
+export { replay } from './game/rewind'
 
 export function read<T>(key: string, fallback: T): T {
   try {
@@ -122,17 +122,6 @@ export function record(view: View) {
   // remove a previously saved game to recover from a failed write.
   temporary = save('history', next) ? undefined : next
 }
-export function replay(g: Game, n: number) {
-  if (n >= g.moves.length) return g
-  const copy = startGame(g.options, g.started)
-  for (const m of g.moves.slice(0, n)) {
-    const b = copy.boards[m.board]
-    const elapsed = g.options.seconds ? b.remaining[b.turn] + g.options.increment * 1000 - m.ms : 0
-    play(copy, m.board, m.uci, b.since + elapsed)
-  }
-  return copy
-}
-
 // Short percussive clicks, synthesized on the device after user interaction.
 let audio: AudioContext | undefined
 export function unlockSound() {

@@ -1,7 +1,8 @@
 import { isDrop, type Color } from 'chessops/types'
 import { opposite, parseUci, squareRank } from 'chessops/util'
+import { rewindBoard } from './rewind'
 import { pickMove } from './bot'
-import { legalMoves, readPosition } from './rules'
+import { applyMove, legalMoves, readPosition } from './rules'
 import {
   flag,
   nextFlag,
@@ -27,6 +28,13 @@ interface Swap {
   from: Seat
   to: Seat
 }
+interface Takeback {
+  id: string
+  from: Seat
+  to: Seat
+  board: number
+  plies: number
+}
 interface Common {
   options: Options
   round: number
@@ -38,6 +46,7 @@ interface Common {
 }
 export interface Room extends Common {
   swaps?: Swap[]
+  takebacks?: (Takeback & { otherFen?: string })[]
   host: string
   seats: Partial<Record<Seat, Player>>
   expires: number
@@ -45,6 +54,7 @@ export interface Room extends Common {
   premoves?: Partial<Record<number, { seat: Seat; uci: string }>>
 }
 export interface View extends Common {
+  takebacks?: Takeback[]
   spectators?: number
   swap?: Swap
   you?: Seat
@@ -58,7 +68,16 @@ export type Command =
   | { type: 'remove' | 'bot'; seat: Seat }
   | { type: 'start' | 'leave' | 'fill' | 'host' }
   | { type: 'resign' | 'rematch' | 'draw' | 'lobby'; round: number }
-  | { type: 'move' | 'premove'; board: number; ply: number; uci: string; round: number }
+  | { type: 'takeback'; board: number; ply: number; generation?: number; round: number }
+  | { type: 'answerTakeback'; id: string; accept: boolean; round: number }
+  | {
+      type: 'move' | 'premove'
+      board: number
+      ply: number
+      generation?: number
+      uci: string
+      round: number
+    }
   | { type: 'chat' | 'allChat'; text: string; round: number }
   | { type: 'settings'; options: Options }
   | { type: 'rename'; name: string }
@@ -155,6 +174,12 @@ export function snapshot(r: Room, key: string, online: Set<string>): View {
   return {
     seats,
     spectators,
+    takebacks:
+      you && !r.game?.result
+        ? (r.takebacks ?? [])
+            .filter((t) => t.from === you || t.to === you)
+            .map(({ otherFen: _, ...offer }) => offer)
+        : [],
     everyone: r.everyone ?? [],
     host: r.host === key,
     swap: you ? pendingSwap(r, you) : undefined,
@@ -170,6 +195,7 @@ export function snapshot(r: Room, key: string, online: Set<string>): View {
 
 function reset(r: Room, now?: number) {
   delete r.swaps
+  delete r.takebacks
   delete r.premoves
   r.messages = []
   r.everyone = []
@@ -201,6 +227,7 @@ function toggle(arr: Seat[], s: Seat) {
 // follows. Both moves go through the normal rules, transfers and clocks.
 function playWithReply(r: Room, i: number, uci: string, now: number) {
   const game = r.game!
+  const before = game.moves.length
   if (!play(game, i, uci, now)) return false
   const reply = r.premoves?.[i]
   if (reply) {
@@ -212,7 +239,60 @@ function playWithReply(r: Room, i: number, uci: string, now: number) {
     )
       r.draw = []
   }
+  if (r.takebacks?.length) {
+    // A same-board move declines the request. On the other board, validate
+    // only the new moves against the pocket without the disputed transfer.
+    r.takebacks = r.takebacks.filter((t) => {
+      if (t.board === i || game.result) return false
+      if (!t.otherFen) return true
+      for (const move of game.moves.slice(before)) {
+        const next = applyMove(t.otherFen, move.uci, game.options, game.boards[t.board].fen)
+        if (!next || next.mate || next.stalemate || next.king) return false
+        t.otherFen = next.fen
+      }
+      return true
+    })
+  }
   return true
+}
+
+export function takebackFor(game: Game, board: number, seat: Seat) {
+  const b = game.boards[board]
+  if (!b || !Number.isInteger(board)) return
+  const white = seatFor(game.options.players, board, 'white'),
+    black = seatFor(game.options.players, board, 'black')
+  if (seat !== white && seat !== black) return
+  const plies = seatFor(game.options.players, board, b.turn) === seat ? 2 : 1
+  if (b.ply < plies) return
+  return { board, from: seat, to: seat === white ? black : white, plies }
+}
+
+function otherPosition(game: Game, rewound: Game, board: number) {
+  const i = 1 - board
+  const fen = rewound.boards[i]?.fen
+  return fen !== game.boards[i]?.fen ? fen : undefined
+}
+
+function acceptTakeback(r: Room, game: Game, board: number, now: number) {
+  r.game = game
+  r.draw = []
+  r.takebacks = r.takebacks?.filter((t) => {
+    if (t.board === board) return false
+    const preview = rewindBoard(game, t.board, t.plies, now)
+    if (!preview) return false
+    t.otherFen = otherPosition(game, preview, t.board)
+    return true
+  })
+  if (!r.premoves) return
+  delete r.premoves[board]
+  const index = 1 - board
+  const waiting = r.premoves[index]
+  if (waiting) {
+    const move = parseUci(waiting.uci)
+    const other = game.boards[index]
+    if (move && isDrop(move) && !readPosition(other.fen).pockets![opposite(other.turn)][move.role])
+      delete r.premoves[index]
+  }
 }
 
 function pendingSwap(r: Room, s: Seat) {
@@ -227,6 +307,10 @@ function cancelSwap(r: Room, s: Seat) {
 export function disconnect(r: Room, key: string) {
   const s = seatOf(r, key)
   let changed = s ? cancelSwap(r, s) : false
+  if (s && r.takebacks?.some((t) => t.from === s || t.to === s)) {
+    r.takebacks = r.takebacks.filter((t) => t.from !== s && t.to !== s)
+    changed = true
+  }
   for (const index of r.game?.boards.keys() ?? []) {
     const reply = r.premoves?.[index]
     if (reply && r.seats[reply.seat]?.key === key) {
@@ -238,6 +322,7 @@ export function disconnect(r: Room, key: string) {
 }
 
 const denied = 'That action is unavailable.'
+const dependent = 'Cannot take back this move. The other board needs the captured piece.'
 const bot = (seat: Seat): Player => ({ key: 'bot-' + seat, name: botNames[seat], bot: true })
 function apply(r: Room, guest: Guest, c: Command, online: Set<string>, now: number): string | undefined {
   if (!c || typeof c !== 'object') return denied
@@ -362,6 +447,45 @@ function apply(r: Room, guest: Guest, c: Command, online: Set<string>, now: numb
       return
     }
     return denied
+  }
+  if (c.type === 'move' || c.type === 'premove' || c.type === 'takeback') {
+    const b = game.boards[c.board]
+    if (!Number.isInteger(c.board) || !b) return denied
+    if ((c.generation ?? 0) !== (b.generation ?? 0))
+      return 'This board changed after a takeback. Try again.'
+  }
+  if (c.type === 'takeback') {
+    const request = takebackFor(game, c.board, mine)
+    if (!request || game.boards[c.board].ply !== c.ply || r.takebacks?.some((t) => t.board === c.board))
+      return denied
+    const opponent = r.seats[request.to]!
+    if (!opponent.bot && !online.has(opponent.key)) return 'Your opponent is offline.'
+    const next = rewindBoard(game, c.board, request.plies, now)
+    if (!next) return dependent
+    if (opponent.bot) acceptTakeback(r, next, c.board, now)
+    else {
+      r.takebacks ??= []
+      r.takebacks.push({
+        ...request,
+        id: crypto.randomUUID(),
+        otherFen: otherPosition(game, next, c.board),
+      })
+    }
+    return
+  }
+  if (c.type === 'answerTakeback' && typeof c.accept === 'boolean') {
+    const request = r.takebacks?.find((t) => t.id === c.id)
+    if (!request || (mine !== request.to && mine !== request.from))
+      return 'That takeback request has expired.'
+    if (!c.accept) {
+      r.takebacks = r.takebacks!.filter((t) => t !== request)
+      return
+    }
+    if (mine !== request.to || !online.has(r.seats[request.from]!.key)) return denied
+    const next = rewindBoard(game, request.board, request.plies, now)
+    if (!next) return dependent
+    acceptTakeback(r, next, request.board, now)
+    return
   }
   if (c.type === 'premove') {
     const b = game.boards[c.board]
