@@ -724,6 +724,14 @@ test('one private premove per board supports replacing, canceling, flipping and 
   await expectDroppedPiece(p, 1, 'black pawn', 'd2')
   await btn(p, 'Resign').click()
   await btn(p, 'Confirm resignation').click()
+  await expect(btn(p, 'Analyze game')).toBeVisible()
+  // Black B never took a turn manually. Both the queued move and the
+  // queued drop must preserve every millisecond of that player's clock.
+  const remaining = await p.evaluate(() => {
+    const game = JSON.parse(localStorage.getItem('bughouse.history')!)[0].game
+    return game.boards[1].remaining.black
+  })
+  expect(remaining).toBe(180000)
   await other.context().close()
 })
 test('queued moves vanish on Escape, right click, disabled preferences or an illegal reply', async ({
@@ -949,4 +957,56 @@ test('phone users can cancel a premove by touch and reopen a match from the resu
   await expect(btn(p, 'Start game')).toBeVisible()
   await b.context().close()
   await c.context().close()
+})
+
+test('a replay freezes both boards at the instant of the selected move', async ({ page: p }) => {
+  const { defaults, play, startGame } = await import('../src/game/match')
+  const { createRoom, snapshot } = await import('../src/game/room')
+  const r = createRoom(defaults(4), { name: 'Example', key: 'test' }, 0)
+  r.game = startGame(r.options, 1000)
+  play(r.game, 0, 'e2e4', 6000)
+  play(r.game, 1, 'd2d4', 26000)
+  play(r.game, 0, 'e7e5', 31000)
+  r.game.result = { winner: 1, at: 32000, board: 0, reason: 'resign' }
+  const view = snapshot(r, 'test', new Set(['test']))
+  await p.addInitScript((v) => localStorage.setItem('bughouse.history', JSON.stringify([v])), view)
+  await p.goto('./')
+  await btn(p, 'Game history').click()
+  await p
+    .getByRole('button', { name: /Review Bughouse/ })
+    .first()
+    .click()
+  await btn(p, 'Previous move').click()
+  await expect(board(p).getByLabel('black clock')).toHaveText('02:40', { timeout: 1800 })
+  await expect(board(p, 1).getByLabel('white clock')).toHaveText('02:35')
+  await btn(p, 'Previous move').click()
+  await expect(board(p, 1).getByLabel('white clock')).toHaveText('02:55')
+  await btn(p, 'Final position').click()
+  await expect(board(p, 1).getByLabel('black clock')).toHaveText('02:54')
+})
+test('a browser that cannot save history can still analyze until the tab closes', async ({
+  page: p,
+  browser,
+}) => {
+  await p.addInitScript(() => {
+    const original = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'bughouse.history') throw new DOMException('Quota', 'QuotaExceededError')
+      original.call(this, key, value)
+    }
+  })
+  await p.goto('./')
+  await btn(p, 'Crazyhouse').click()
+  await lobby(p)
+  const b = await guest(browser, p, 'Black')
+  await start(p)
+  await move(p, 'd2', 'd4')
+  await btn(p, 'Resign').click()
+  await btn(p, 'Confirm resignation').click()
+  await btn(p, 'New game').click()
+  await btn(p, 'Game history').click()
+  await expect(p.getByRole('dialog')).toContainText('only in this tab', { timeout: 1900 })
+  await p.getByRole('button', { name: /Review Crazyhouse/ }).click()
+  await expect(board(p)).toHaveAttribute('data-ply', '1')
+  await b.context().close()
 })

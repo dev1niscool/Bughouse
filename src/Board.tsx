@@ -54,7 +54,10 @@ function Clock({
   const b = game.boards[i],
     running = live && b.turn === color && !!game.options.seconds && !game.result
   const now = useTime(offset, running)
-  const ms = running || game.result ? timeLeft(game, i, color, now) : b.remaining[color]
+  // In replay, the other board's clock was running too. Freeze both at
+  // the timestamp of the most recent move across the two boards.
+  const at = live ? now : Math.max(...game.boards.map((board) => board.since))
+  const ms = timeLeft(game, i, color, at)
   return (
     <div
       className={

@@ -124,7 +124,7 @@ export function App() {
   }
   const conn = useRoom(prefs, notice)
   const { code, online, failed, send, offset } = conn
-  const view = review ?? conn.view
+  const view = code ? conn.view : review
   const live = !!view?.game && !view.game.result
   const countdown = useStart(view?.game, offset)
   const analysis = view?.game?.result ? study : undefined
@@ -142,6 +142,7 @@ export function App() {
   const [light, dark] = palettes[prefs.board] ?? palettes.Brown
   const vars = { '--square-light': light, '--square-dark': dark } as CSSProperties
   useLayoutEffect(() => {
+    if (code && review) setReview(undefined)
     setStudy(undefined)
     setHistoryOpen(false)
     setStep(undefined)

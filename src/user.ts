@@ -1,5 +1,5 @@
 import type { Game, Options } from './game/match'
-import { startGame, play, variantOf } from './game/match'
+import { startGame, play, validOptions, variantOf } from './game/match'
 import type { View } from './game/room'
 
 export function read<T>(key: string, fallback: T): T {
@@ -84,11 +84,43 @@ export function clock(ms: number) {
     (seconds % 60).toString().padStart(2, '0')
   )
 }
+let temporary: View[] | undefined
+export function historyEntries(): View[] {
+  const games = temporary ?? read<unknown>('history', [])
+  if (!Array.isArray(games)) return []
+  // A damaged entry should not prevent the current match from ending.
+  return games
+    .filter(
+      (v: View) =>
+        v?.game?.result &&
+        v.seats &&
+        validOptions(v.options) &&
+        Array.isArray(v.game.moves) &&
+        Array.isArray(v.game.boards) &&
+        v.game.boards.length > 0,
+    )
+    .slice(0, 30)
+}
+export function temporaryHistory() {
+  return temporary !== undefined
+}
+export function clearHistory() {
+  temporary = undefined
+  try {
+    localStorage.removeItem('bughouse.history')
+    return true
+  } catch {
+    return false
+  }
+}
 export function record(view: View) {
   if (!view.game?.result || !view.you) return
-  const games = read<View[]>('history', [])
+  const games = historyEntries()
   const entry = { ...view, messages: [], draw: [], rematch: [] }
-  save('history', [entry, ...games.filter((h) => h.game?.started !== entry.game!.started)].slice(0, 30))
+  const next = [entry, ...games.filter((h) => h.game!.started !== entry.game!.started)].slice(0, 30)
+  // Preserve a reviewable copy if storage is unavailable or full. Never
+  // remove a previously saved game to recover from a failed write.
+  temporary = save('history', next) ? undefined : next
 }
 export function replay(g: Game, n: number) {
   if (n >= g.moves.length) return g

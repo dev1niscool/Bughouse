@@ -12,7 +12,16 @@ import {
   VolumeX,
 } from 'lucide-react'
 import { cleanName, seatsFor, team, type View } from './game/room'
-import { palettes, read, save, speed, unlockSound, variant, type Preferences } from './user'
+import {
+  palettes,
+  clearHistory,
+  historyEntries,
+  temporaryHistory,
+  speed,
+  unlockSound,
+  variant,
+  type Preferences,
+} from './user'
 import { Dialog, IconButton, Switch } from './ui'
 import { outcome } from './results'
 
@@ -190,11 +199,21 @@ function opponentNames(v: View) {
 }
 
 export function Games({ close, review }: { close: () => void; review: (v: View) => void }) {
-  const [games, setGames] = useState(() => read<View[]>('history', []))
+  const [games, setGames] = useState(historyEntries)
+  const [warning, warn] = useState(false)
   const [confirm, setConfirm] = useState(false)
   return (
     <Dialog title="Game history" close={close}>
-      <p className="detail">Your last 30 completed games on this device.</p>
+      <p className="detail">
+        {temporaryHistory()
+          ? 'Storage is unavailable. New games are available only in this tab until you refresh or close it.'
+          : 'Your last 30 completed games on this device.'}
+      </p>
+      {warning && (
+        <p className="detail" role="alert">
+          Couldn’t clear saved history in this browser.
+        </p>
+      )}
       {games.length === 0 ? (
         <div className="empty">
           <History size={32} />
@@ -240,8 +259,9 @@ export function Games({ close, review }: { close: () => void; review: (v: View) 
             className="text-btn danger-text"
             onClick={() => {
               if (confirm) {
-                save('history', [])
-                setGames([])
+                warn(!clearHistory())
+                setGames(historyEntries())
+                setConfirm(false)
               } else setConfirm(true)
             }}
           >

@@ -37,7 +37,7 @@ Both White clocks start together. A setting of 3 + 2 gives each seat three minut
 
 - **Rematch** shows a live count of human votes. For example, **2/3** means one person still needs to agree. A vote can be withdrawn until the next game starts. Rematches begin once all human players have accepted and reconnected.
 - **Back to room** lets the host reopen the lobby so players can trade seats before the next game. Host privileges stay with the person. Seat changes never affect a game in progress.
-- **History** opens the last 30 completed games saved in this browser. The move list and arrow keys replay moves and pocket transfers in sequence across both boards. On phones use the arrows below the board.
+- **History** opens the last 30 completed games saved in this browser. If the browser blocks saving, new games remain in the tab until it is refreshed or closed. The move list and arrow keys replay moves, clocks and pocket transfers in sequence across both boards. On phones use the arrows below the board.
 - **Analyze game** lets you play alternative moves for either side from a selected position. If the last move ended the game, analysis opens one move earlier. The blue underline marks your variation. Use **Original moves** to restore the recorded line, or **Exit analysis** to return to the result. Exploration stays local and does not change your saved game. Your variation is cleared on exit or rematch.
 
 ## Privacy and hosting
