@@ -4,6 +4,7 @@ import {
   act,
   cleanName,
   createRoom,
+  forgetPremoves,
   nextWake,
   rejoin,
   snapshot,
@@ -150,8 +151,15 @@ export class GameRoom extends DurableObject<Env> {
       return
     }
     if (!room) return end(ws, 'Room expired.')
+    const plyCount = room.game?.moves.length
     const problem = act(room, session.guest, packet as Command, this.participants().online, now)
     if (problem) return error(ws, problem)
+    // Queueing or canceling is private. Broadcast only if the packet
+    // crossed an opponent's move or the clock expired in the meantime.
+    if (packet.type === 'premove' && !room.game?.result && room.game?.moves.length === plyCount) {
+      this.ctx.storage.kv.put('room', room)
+      return
+    }
     if (packet.type === 'rename' && cleanName(packet.name)) {
       session.guest.name = cleanName(packet.name)
       ws.serializeAttachment(session)
@@ -162,7 +170,11 @@ export class GameRoom extends DurableObject<Env> {
   webSocketClose(ws: WebSocket, code: number) {
     if (code !== 1006 && ws.readyState !== WebSocket.CLOSED) ws.close(1000, 'Closed')
     const room = this.ctx.storage.kv.get<Room>('room')
-    if (room) this.publish(room, false, ws)
+    if (room) {
+      const key = (ws.deserializeAttachment() as Session | null)?.guest?.key
+      const changed = !!key && !this.participants(ws).online.has(key) && forgetPremoves(room, key)
+      this.publish(room, changed, ws)
+    }
   }
 
   webSocketError(ws: WebSocket) {

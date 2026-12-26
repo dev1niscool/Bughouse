@@ -1,7 +1,7 @@
 import { afterEach, it, expect } from 'vitest'
 import { exports } from 'cloudflare:workers'
 import { evictDurableObject, runInDurableObject, runDurableObjectAlarm } from 'cloudflare:test'
-import { defaults } from '../../src/game/match'
+import { defaults, startGame } from '../../src/game/match'
 import type { Room, View } from '../../src/game/room'
 
 const origin = 'https://dev1niscool.github.io'
@@ -181,4 +181,40 @@ it('only sends private requests to the sender and partner, even with a spectator
   expect(ack.room.messages[0].text).toBe('Need a bishop')
   expect(received.map((log) => log.length)).toEqual([1, 0, 0, 0])
   expect(received[0][0].room.messages).toEqual(ack.room.messages)
+})
+
+it('keeps a pending reply private through hibernation and cancels it on departure', async () => {
+  const white = await connect('FASTPLAY')
+  await exchange(white, hello(true))
+  const seat = hello()
+  const black = await connect('FASTPLAY')
+  await exchange(black, seat)
+  await exchange(black, { type: 'sit', seat: 'ab' })
+  const stub = exports.GameRoom.getByName('FASTPLAY')
+  // Start without relying on a wall-clock sleep.
+  await runInDurableObject(stub, async (_, state) => {
+    const room = state.storage.kv.get<Room>('room')!
+    room.game = startGame(room.options, Date.now() - 500)
+    room.round = 1
+    state.storage.kv.put('room', room)
+  })
+  const packet = { type: 'premove', board: 0, round: 1, ply: 0, uci: 'd7d5' }
+  black.send(JSON.stringify(packet))
+  const ack = await exchange(black, { type: 'sync', t: 1 })
+  expect(ack.type).toBe('sync')
+  await evictDurableObject(stub)
+  await runInDurableObject(stub, (_, state) => {
+    const r = state.storage.kv.get<Room>('room')!
+    expect(r.premoves?.[0]?.uci).toBe('d7d5')
+  })
+  const departure = new Promise<void>((resolve) => {
+    white.addEventListener('message', (e) => {
+      const msg = JSON.parse(String(e.data))
+      if (msg.room?.seats.ab?.online === false) resolve()
+    })
+  })
+  black.close()
+  await departure
+  const reply = await exchange(white, { type: 'move', board: 0, round: 1, ply: 0, uci: 'e2e4' })
+  expect(reply.room.game?.moves.map((m) => m.uci)).toEqual(['e2e4'])
 })

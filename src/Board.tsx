@@ -5,6 +5,7 @@ import type { Api } from '@lichess-org/chessground/api'
 import type { Dests, Key, MoveMetadata } from '@lichess-org/chessground/types'
 import { isDrop, type Color, type Role } from 'chessops/types'
 import {
+  charToRole,
   makeSquare,
   makeUci,
   opposite,
@@ -13,7 +14,7 @@ import {
   squareFile,
   squareRank,
 } from 'chessops/util'
-import { Bot, UserRound, UsersRound } from 'lucide-react'
+import { Bot, UserRound, UsersRound, X } from 'lucide-react'
 import { timeLeft, type Game } from './game/match'
 import { legalMoves, pocketRoles, promotions, readPosition } from './game/rules'
 import { seatFor, team, type View } from './game/room'
@@ -31,6 +32,7 @@ interface BoardProps {
   offset: number
   revision: number
   onMove: (uci: string) => void
+  onPremove: (ply: number, uci: string) => boolean
 }
 
 function locationOnBoard(sq: number, orientation: Color) {
@@ -77,6 +79,7 @@ export function Board({
   offset,
   revision,
   onMove,
+  onPremove,
 }: BoardProps) {
   const b = game.boards[i],
     { players, capture } = game.options
@@ -90,7 +93,10 @@ export function Board({
   const [promote, setPromote] = useState<string>()
   const [drop, setDrop] = useState<Role>()
   const [target, setTarget] = useState<Key>()
-  const [predrop, setPredrop] = useState<string>()
+  const [queued, setQueued] = useState<string>()
+  const pending = useRef<{ uci: string; ply: number } | undefined>(undefined)
+  const submitPremove = useRef(onPremove)
+  submitPremove.current = onPremove
   const [ghost, setGhost] = useState<{ x: number; y: number; role: Role; color: Color; size: number }>()
   const dragging = useRef<{ x: number; y: number; role: Role; color: Color; dragged: boolean } | null>(null)
   const pos = useMemo(() => readPosition(b.fen), [b.fen])
@@ -111,6 +117,29 @@ export function Board({
   const premove = canMove && !practice && prefs.premoves
   const ourTurn = controlled === b.turn
   const pre = premove && !ourTurn
+
+  function queue(uci: string, ply: number) {
+    if (!submitPremove.current(ply, uci)) {
+      chess.current?.cancelPremove()
+      return
+    }
+    pending.current = { uci, ply }
+    setQueued(uci)
+  }
+  function clearQueue(notify = true) {
+    if (!pending.current) return
+    if (notify) submitPremove.current(pending.current.ply, '')
+    pending.current = undefined
+    setQueued(undefined)
+    chess.current?.cancelPremove()
+  }
+  function canQueueDrop(role: Role, square: Key) {
+    return (
+      !!controlled &&
+      !pos.board[controlled].has(parseSquare(square)!) &&
+      (role !== 'pawn' || !/[18]$/.test(square))
+    )
+  }
 
   useLayoutEffect(() => {
     const api = Chessground(ground.current!, {
@@ -145,11 +174,14 @@ export function Board({
       setGhost(undefined)
       setDrop(undefined)
       setPromote(undefined)
-      setPredrop(undefined)
     }
-    if (!premove) {
+    const waiting = pending.current
+    if (!premove || (waiting && b.ply > waiting.ply)) {
+      clearQueue(!!canMove && !prefs.premoves)
       api.cancelPremove()
-      setPredrop(undefined)
+    } else if (waiting && waiting.uci[1] !== '@' && !api.state.premovable.current) {
+      // Chessground is rebuilt if the coordinate preference changes.
+      api.state.premovable.current = [waiting.uci.slice(0, 2) as Key, waiting.uci.slice(2, 4) as Key]
     }
     function after(orig: Key, dest: Key, meta: MoveMetadata) {
       const uci = orig + dest
@@ -182,17 +214,33 @@ export function Board({
       premovable: {
         enabled: premove,
         showDests: prefs.hints,
-        events: { set: () => setPredrop(undefined) },
+        events: {
+          set: (orig, dest) => {
+            // Chessground dispatches this callback on the next tick. A tap,
+            // Escape, or a different selection may already have canceled it.
+            const current = api.state.premovable.current
+            if (chess.current !== api || current?.[0] !== orig || current[1] !== dest) return
+            const piece = api.state.pieces.get(orig)
+            if (!piece) return
+            if (
+              piece.role === 'king' &&
+              orig[0] === 'e' &&
+              orig[1] === dest[1] &&
+              api.state.pieces.get(dest)?.role === 'rook' &&
+              api.state.pieces.get(dest)?.color === piece.color
+            )
+              dest = ((dest[0] === 'a' ? 'c' : 'g') + dest[1]) as Key
+            const promotion = piece.role === 'pawn' && /[18]$/.test(dest)
+            // A very fast premove can be drawn before the server has
+            // acknowledged this player's previous ordinary move.
+            queue(orig + dest + (promotion ? 'q' : ''), b.ply + Number(ourTurn))
+          },
+        },
       },
       blockTouchScroll: canMove,
     })
-    if (canMove && ourTurn && premove) {
-      if (predrop) {
-        if (moves.some((m) => makeUci(m) === predrop)) latest.current(predrop)
-        setPredrop(undefined)
-      } else api.playPremove()
-    }
   }, [
+    b.ply,
     b.fen,
     b.turn,
     b.last,
@@ -219,7 +267,7 @@ export function Board({
     setTarget(undefined)
     setDrop(undefined)
     setGhost(undefined)
-    setPredrop(undefined)
+    clearQueue()
   }
   useLayoutEffect(() => {
     function esc(e: KeyboardEvent) {
@@ -230,7 +278,7 @@ export function Board({
   }, [b.fen, b.turn, dests])
   function choose(role: Role) {
     chess.current?.cancelMove()
-    setPredrop(undefined)
+    clearQueue()
     setTarget(undefined)
     setDrop((current) => (current === role ? undefined : role))
   }
@@ -249,9 +297,9 @@ export function Board({
     if (!square || !canMove) return
     const uci = roleToChar(role).toUpperCase() + '@' + square
     if (pre) {
-      if (role === 'pawn' && /[18]$/.test(square)) return
+      if (!canQueueDrop(role, square)) return
       chess.current?.cancelMove()
-      setPredrop(uci)
+      queue(uci, b.ply)
     } else if (moves.some((m) => makeUci(m) === uci)) latest.current(uci)
   }
   function drag(e: PointerEvent<HTMLButtonElement>) {
@@ -261,7 +309,7 @@ export function Board({
       d.dragged = true
       chess.current?.cancelMove()
       setDrop(d.role)
-      setPredrop(undefined)
+      clearQueue()
     }
     if (d.dragged) {
       setTarget(squareAt(e.clientX, e.clientY))
@@ -300,12 +348,33 @@ export function Board({
         : (p?.name ?? 'Open seat')
     return (
       <div className={'player-bar' + (sameTeam ? ' teammate' : '') + (p && !p.online ? ' offline' : '')}>
-        <div className="player" title={p?.name || label}>
-          <span className="portrait">
-            {p?.bot ? <Bot /> : practice && label === 'Partner' ? <UsersRound /> : <UserRound />}
-          </span>
-          <span>{label}</span>
-        </div>
+        {you && queued ? (
+          <button
+            className="cancel-premove"
+            aria-label={'Cancel premove ' + queueLabel}
+            title={'Cancel premove ' + queueLabel}
+            onClick={cancel}
+          >
+            <span>
+              <small>Premove</small>
+              {queueLabel}
+            </span>
+            <X />
+          </button>
+        ) : (
+          <div
+            className="player"
+            title={you && pre ? 'Move while your opponent thinks to queue a premove' : p?.name || label}
+          >
+            <span className="portrait">
+              {p?.bot ? <Bot /> : practice && label === 'Partner' ? <UsersRound /> : <UserRound />}
+            </span>
+            <span>
+              {label}
+              {you && pre && <small className="premove-tip">Premove</small>}
+            </span>
+          </div>
+        )}
         <div className={'pocket ' + color} aria-label={color + ' pocket'}>
           {pocketRoles.map((role) => {
             const count = pos.pockets![color][role]
@@ -344,12 +413,13 @@ export function Board({
       </div>
     )
   }
-  const queued = predrop?.slice(2)
+  const predrop = queued?.[1] === '@' ? queued : undefined
+  const queueLabel = queued && (predrop || queued.slice(0, 2) + '–' + queued.slice(2))
   const highlighted =
     target &&
     drop &&
     (pre
-      ? drop !== 'pawn' || !/[18]$/.test(target)
+      ? canQueueDrop(drop, target)
       : moves.some((m) => isDrop(m) && m.role === drop && makeSquare(m.to) === target))
   return (
     <article
@@ -363,14 +433,14 @@ export function Board({
       {bar(opposite(orientation))}
       <div
         className="board-surface"
-        onPointerDownCapture={refreshBounds}
+        onPointerDownCapture={() => {
+          refreshBounds()
+          clearQueue()
+        }}
         onPointerUpCapture={refreshBounds}
         onContextMenu={(e) => {
           e.preventDefault()
-          if (drop || predrop || promote) cancel()
-        }}
-        onPointerDown={() => {
-          if (!drop) setPredrop(undefined)
+          if (drop || queued || promote) cancel()
         }}
       >
         <div className="cg-wrap" ref={ground} />
@@ -385,11 +455,10 @@ export function Board({
             />
           )
         })}
-        {queued && (
-          <span
-            className="queued"
-            style={locationOnBoard((Number(queued[1]) - 1) * 8 + queued.charCodeAt(0) - 97, orientation)}
-          />
+        {predrop && controlled && (
+          <span className="queued" style={locationOnBoard(parseSquare(predrop.slice(2))!, orientation)}>
+            <Piece role={charToRole(predrop[0])!} color={controlled} />
+          </span>
         )}
         {drop && (
           <div

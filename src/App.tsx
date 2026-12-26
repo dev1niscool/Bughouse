@@ -301,6 +301,12 @@ export function App() {
                   offset={offset}
                   revision={conn.revision}
                   onMove={(uci) => move(i, uci)}
+                  onPremove={(ply, uci) =>
+                    !!view?.game &&
+                    live &&
+                    online &&
+                    send({ type: 'premove', board: i, ply, uci, round: view.round })
+                  }
                 />
                 {countdown > 0 && (
                   <div className="countdown">

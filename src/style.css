@@ -556,6 +556,73 @@ cg-board {
 .queued {
   background: #2e5bb582;
 }
+.queued .piece {
+  opacity: 0.72;
+}
+.premove-tip,
+.cancel-premove small {
+  display: block;
+  font-weight: 550;
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--muted);
+}
+.cancel-premove {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  height: 38px;
+  border-radius: 6px;
+  padding: 0 7px;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.25;
+  font-weight: 650;
+  text-align: left;
+  color: #e5efff;
+  background: #344c70;
+}
+.cancel-premove:hover {
+  background: #405e89;
+}
+.cancel-premove small {
+  color: #c5dbfa;
+}
+.cancel-premove svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+.cancel-premove span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@container (max-width:390px) {
+  .cancel-premove {
+    height: 34px;
+    gap: 3px;
+    padding: 0 4px;
+    font-size: 12px;
+  }
+  .cancel-premove small,
+  .premove-tip {
+    font-size: 10px;
+  }
+  .player-bar:has(.cancel-premove) .reserve:not(.has) {
+    display: none;
+  }
+}
+@container (max-width:340px) {
+  .player-bar:has(.premove-tip) .portrait {
+    display: none;
+  }
+  .player-bar:has(.cancel-premove) .reserve.has {
+    width: 8cqi;
+    height: 8cqi;
+  }
+}
 .cg-wrap square.check {
   background: radial-gradient(ellipse at center, #f3221df0, #d50806ba 36%, transparent 72%);
 }

@@ -1,4 +1,5 @@
-import type { Color } from 'chessops/types'
+import { isDrop, type Color } from 'chessops/types'
+import { opposite, parseUci, squareRank } from 'chessops/util'
 import { pickMove } from './bot'
 import { legalMoves, readPosition } from './rules'
 import {
@@ -31,6 +32,8 @@ export interface Room extends Common {
   host: string
   seats: Partial<Record<Seat, Player>>
   expires: number
+  // Never included in public or player snapshots.
+  premoves?: Partial<Record<number, { seat: Seat; uci: string }>>
 }
 export interface View extends Common {
   you?: Seat
@@ -42,7 +45,7 @@ export type Command =
   | { type: 'remove' | 'bot'; seat: Seat }
   | { type: 'start' | 'leave' | 'fill' | 'host' }
   | { type: 'resign' | 'rematch' | 'draw' | 'lobby'; round: number }
-  | { type: 'move'; board: number; ply: number; uci: string; round: number }
+  | { type: 'move' | 'premove'; board: number; ply: number; uci: string; round: number }
   | { type: 'chat'; text: string; round: number }
   | { type: 'settings'; options: Options }
   | { type: 'rename'; name: string }
@@ -143,6 +146,7 @@ export function snapshot(r: Room, key: string, online: Set<string>): View {
 }
 
 function reset(r: Room, now?: number) {
+  delete r.premoves
   r.messages = []
   r.rematch = []
   r.draw = []
@@ -166,6 +170,36 @@ export function rejoin(r: Room, online: Set<string>, now: number) {
 function toggle(arr: Seat[], s: Seat) {
   if (arr.includes(s)) arr.splice(arr.indexOf(s), 1)
   else arr.push(s)
+}
+
+// Resolve a single pending reply at the same timestamp as the move it
+// follows. Both moves go through the normal rules, transfers and clocks.
+function playWithReply(r: Room, i: number, uci: string, now: number) {
+  const game = r.game!
+  if (!play(game, i, uci, now)) return false
+  const reply = r.premoves?.[i]
+  if (reply) {
+    delete r.premoves![i]
+    if (
+      !game.result &&
+      seatFor(r.options.players, i, game.boards[i].turn) === reply.seat &&
+      play(game, i, reply.uci, now)
+    )
+      r.draw = []
+  }
+  return true
+}
+
+export function forgetPremoves(r: Room, key: string) {
+  let changed = false
+  for (const index of r.game?.boards.keys() ?? []) {
+    const reply = r.premoves?.[index]
+    if (reply && r.seats[reply.seat]?.key === key) {
+      delete r.premoves![index]
+      changed = true
+    }
+  }
+  return changed
 }
 
 const denied = 'That action is unavailable.'
@@ -242,6 +276,44 @@ function apply(r: Room, guest: Guest, c: Command, online: Set<string>, now: numb
     }
     return denied
   }
+  if (c.type === 'premove') {
+    const b = game.boards[c.board]
+    if (
+      !Number.isInteger(c.board) ||
+      !b ||
+      !Number.isInteger(c.ply) ||
+      c.ply < 0 ||
+      typeof c.uci !== 'string' ||
+      c.uci.length > 5
+    )
+      return denied
+    // When the two messages cross on the wire, use receipt time. A late
+    // request must never refund clock time or persist into the next turn.
+    if (c.ply + 1 === b.ply && seatFor(r.options.players, c.board, b.turn) === mine) {
+      if (c.uci && playWithReply(r, c.board, c.uci, now)) r.draw = []
+      return
+    }
+    const color = opposite(b.turn)
+    if (c.ply !== b.ply || seatFor(r.options.players, c.board, color) !== mine) return denied
+    if (!c.uci) {
+      if (r.premoves) delete r.premoves[c.board]
+      return
+    }
+    const move = parseUci(c.uci)
+    if (!move) return denied
+    const pos = readPosition(b.fen)
+    if (isDrop(move)) {
+      if (
+        !pos.pockets?.[color][move.role] ||
+        pos.board[color].has(move.to) ||
+        (move.role === 'pawn' && [0, 7].includes(squareRank(move.to)))
+      )
+        return denied
+    } else if (!pos.board[color].has(move.from)) return denied
+    r.premoves ??= {}
+    r.premoves[c.board] = { seat: mine, uci: c.uci }
+    return
+  }
   if (c.type === 'move') {
     const b = game.boards[c.board]
     if (
@@ -251,7 +323,7 @@ function apply(r: Room, guest: Guest, c: Command, online: Set<string>, now: numb
       seatFor(r.options.players, c.board, b.turn) !== mine
     )
       return 'That move is out of turn.'
-    if (!play(game, c.board, c.uci, now)) return 'Illegal move.'
+    if (!playWithReply(r, c.board, c.uci, now)) return 'Illegal move.'
     r.draw = []
     return
   }
@@ -316,7 +388,7 @@ export function wake(r: Room, now: number, occupied: boolean) {
     for (const [i, b] of g.boards.entries()) {
       if (g.result || (computerTurn(r, i) ?? Infinity) > now) continue
       const uci = pickMove(b.fen, g.options)
-      if (uci && play(g, i, uci, now)) changed = true
+      if (uci && playWithReply(r, i, uci, now)) changed = true
     }
   return changed
 }

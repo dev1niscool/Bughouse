@@ -28,7 +28,7 @@ Both White clocks start together. A setting of 3 + 2 gives each seat three minut
 ## During play
 
 - The **Need** buttons below the boards send a private request to your human partner. In two-player games, chat goes to your opponent. Spectators see the boards and player names but cannot read chat.
-- Queue a move or a drop from your pocket while your opponent thinks. Right-click or press Escape to cancel. Premoves, legal hints, automatic promotion, sound, theme and coordinates are in **Settings**.
+- Queue one move or pocket drop per board while your opponent thinks. If legal, a queued reply plays at the same clock time as the opponent’s move and earns the usual increment. A request arriving after that move uses its arrival time. Premoves promote to a queen. Tap the blue move to cancel it or press Escape to cancel both. Disconnecting clears pending premoves. Premoves, legal hints, automatic promotion, sound, theme and coordinates are in **Settings**.
 - On a phone, switch boards using **Board A** and **Board B**. A dot shows whose clock is running on the other board. The arrows above either practice board expand it.
 - If you lose the page, return to the start screen and select **Rejoin game**. This shortcut remembers your latest active seat in the same browser. You can also reopen the room link.
 - Rematches begin when all human players have accepted and reconnected. A human move withdraws an outstanding draw offer. Computers keep playing during draw discussions. Timed matches continue through disconnections. Untimed computers wait when no seated players are online.

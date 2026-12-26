@@ -58,6 +58,16 @@ export function Rules({ close }: { close: () => void }) {
           can move two squares from its starting rank. Castling always needs a safe path and the original
           unmoved king and rook.
         </p>
+        <h3>Premoves</h3>
+        <p>
+          While your opponent thinks, drag or tap to queue one move or pocket drop per board. Blue squares
+          show your choice. If it’s legal after the opponent moves, the server plays it immediately. A
+          premoving pawn promotes to a queen.
+        </p>
+        <p>
+          To cancel, tap the blue move by your clock or click the board. Escape clears both boards. You can
+          turn premoves off in Settings.
+        </p>
         <h3>Win conditions</h3>
         <p>
           <strong>Checkmate</strong> wins immediately if the opponent has no legal defense, including a drop
@@ -138,7 +148,7 @@ function Appearance({
           label="Premoves"
           on={p.premoves}
           change={(v) => change({ ...p, premoves: v })}
-          tip="Queue a move or pocket drop during your opponent’s turn. Right-click the board or press Escape to cancel."
+          tip="Queue one move or drop per board while your opponent thinks. Tap the blue move to cancel, or press Escape."
         />
         <Switch label="Always promote to queen" on={p.queen} change={(v) => change({ ...p, queen: v })} />
         <Switch label="Move sounds" on={p.sound} change={(v) => change({ ...p, sound: v })} />

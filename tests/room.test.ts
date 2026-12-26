@@ -291,3 +291,120 @@ describe('host handoff and message isolation', () => {
     expect(snapshot(r, keys[4], online).messages).toHaveLength(0)
   })
 })
+
+describe('private premoves', () => {
+  function queue(
+    r: Room,
+    i: number,
+    board: number,
+    uci: string,
+    ply = r.game!.boards[board].ply,
+    now = 4200,
+  ) {
+    return send(r, i, { type: 'premove', board, ply, uci, round: 1 }, now)
+  }
+  it('plays a legal reply instantly, credits the increment once and never publishes the intention', () => {
+    const r = full(2)
+    r.options.increment = 2
+    send(r, 0, { type: 'start' }, 1000)
+    expect(queue(r, 1, 0, 'd7d5')).toBeUndefined()
+    for (let i = 0; i < keys.length; i++)
+      expect(JSON.stringify(snapshot(r, keys[i], online))).not.toContain('d7d5')
+    expect(r.game!.moves).toHaveLength(0)
+    expect(move(r, 0, 0, 'e2e4', 0)).toBeUndefined()
+    expect(r.game!.moves.map((m) => m.uci)).toEqual(['e2e4', 'd7d5'])
+    expect(r.game!.boards[0]).toMatchObject({
+      turn: 'white',
+      since: 5000,
+      remaining: { white: 180200, black: 182000 },
+    })
+    expect(move(r, 0, 0, 'g1f3', 2)).toBeUndefined()
+    expect(r.game!.moves).toHaveLength(3)
+  })
+  it('supports cancellation and replacement on one board without changing another', () => {
+    const r = started()
+    expect(queue(r, 1, 0, 'a7a6')).toBeUndefined()
+    expect(queue(r, 1, 0, 'g8f6')).toBeUndefined()
+    expect(queue(r, 3, 1, 'd7d5')).toBeUndefined()
+    expect(queue(r, 3, 1, '')).toBeUndefined()
+    move(r, 2, 1, 'c2c4', 0)
+    move(r, 0, 0, 'd2d4', 0)
+    expect(r.game!.moves.map((m) => m.uci)).toEqual(['c2c4', 'd2d4', 'g8f6'])
+  })
+  it('executes two independent solo premoves and transfers captures before a reserve drop', () => {
+    const r = started(3)
+    move(r, 0, 0, 'e2e4', 0)
+    expect(queue(r, 0, 0, 'e4d5', 1, 5000)).toBeUndefined()
+    expect(queue(r, 0, 1, 'c7c5', 0, 5000)).toBeUndefined()
+    move(r, 1, 0, 'd7d5', 1)
+    move(r, 2, 1, 'd2d4', 0)
+    expect(r.game!.moves.map((m) => m.uci)).toEqual(['e2e4', 'd7d5', 'e4d5', 'd2d4', 'c7c5'])
+    expect(queue(r, 0, 1, 'P@d2', 2, 5000)).toBeUndefined()
+    move(r, 2, 1, 'e2e4', 2)
+    expect(r.game!.boards[1].last).toBe('P@d2')
+    expect(parseFen(r.game!.boards[1].fen).unwrap().pockets!.black.pawn).toBe(0)
+  })
+  it('discards a reply that became illegal and an occupied predrop without removing material', () => {
+    const r = started(2)
+    expect(queue(r, 1, 0, 'd7e6')).toBeUndefined()
+    move(r, 0, 0, 'e2e4', 0)
+    expect(r.game!.boards[0].ply).toBe(1)
+    move(r, 1, 0, 'd7d5', 1)
+    move(r, 0, 0, 'e4d5', 2)
+    expect(queue(r, 0, 0, 'P@e6', 3, 5000)).toBeUndefined()
+    move(r, 1, 0, 'e7e6', 3)
+    expect(r.game!.boards[0].ply).toBe(4)
+    expect(parseFen(r.game!.boards[0].fen).unwrap().pockets!.white.pawn).toBe(1)
+    move(r, 0, 0, 'b1c3', 4)
+    move(r, 1, 0, 'e6d5', 5)
+    expect(r.game!.boards[0].ply).toBe(6)
+  })
+  it('checks turn, seat, target, reserve, board, round and flag before honoring a queue', () => {
+    const r = started()
+    expect(queue(r, 0, 0, 'e2e4')).toBeTruthy()
+    expect(queue(r, 4, 0, 'e7e5')).toBeTruthy()
+    expect(queue(r, 1, 1, 'e7e5')).toBeTruthy()
+    expect(queue(r, 1, 0, 'e2e4')).toBeTruthy()
+    expect(queue(r, 1, 0, 'N@f6')).toBeTruthy()
+    expect(queue(r, 1, 0, 'not-a-move')).toBeTruthy()
+    expect(queue(r, 1, 0, 'd7d5', 2)).toBeTruthy()
+    expect(queue(r, 1, 2, 'd7d5', 0)).toBeTruthy()
+    expect(send(r, 1, { type: 'premove', round: 2, board: 0, ply: 0, uci: 'e7e5' })).toBeTruthy()
+    expect(queue(r, 1, 0, 'e7e5')).toBeUndefined()
+    send(r, 0, { type: 'move', round: 1, board: 0, ply: 0, uci: 'e2e4' }, 185000)
+    expect(r.game!.result?.reason).toBe('flag')
+    expect(r.game!.moves).toHaveLength(0)
+  })
+  it('handles a packet crossing the opponent move without backdating the clock or playing it twice', () => {
+    const r = started(2)
+    move(r, 0, 0, 'e2e4', 0)
+    expect(queue(r, 1, 0, 'c7c5', 0, 5100)).toBeUndefined()
+    expect(r.game!.boards[0].remaining.black).toBe(179900)
+    queue(r, 1, 0, 'c7c5', 0, 5200)
+    send(r, 0, { type: 'move', board: 0, round: 1, ply: 2, uci: 'd2d4' }, 5300)
+    expect(r.game!.moves.map((m) => m.uci)).toEqual(['e2e4', 'c7c5', 'd2d4'])
+  })
+  it('resolves a premove on a computer reply', () => {
+    const r = lobby(2)
+    send(r, 0, { type: 'sit', seat: 'ab' })
+    send(r, 0, { type: 'fill' })
+    send(r, 0, { type: 'start' }, 1000)
+    expect(queue(r, 0, 0, 'e7e5')).toBeUndefined()
+    expect(wake(r, 6000, true)).toBe(true)
+    expect(r.game!.moves).toHaveLength(2)
+    expect(r.game!.boards[0].last).toBe('e7e5')
+  })
+  it('never plays past checkmate or carries a premove into a rematch', () => {
+    const r = started(2)
+    move(r, 0, 0, 'f2f3', 0)
+    move(r, 1, 0, 'e7e5', 1)
+    move(r, 0, 0, 'g2g4', 2)
+    expect(queue(r, 0, 0, 'b1c3', 3, 5000)).toBeUndefined()
+    move(r, 1, 0, 'd8h4', 3)
+    expect(r.game!.result?.reason).toBe('checkmate')
+    expect(r.game!.moves).toHaveLength(4)
+    for (const i of [0, 1]) send(r, i, { type: 'rematch', round: 1 }, 6000)
+    send(r, 0, { type: 'move', round: 2, board: 0, ply: 0, uci: 'a2a3' }, 9000)
+    expect(r.game!.moves).toHaveLength(1)
+  })
+})
