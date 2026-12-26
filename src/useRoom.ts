@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Options } from './game/match'
 import { pocketRoles } from './game/rules'
-import { roomTTL, type Command, type View } from './game/room'
+import { rematchCount, seatTitle, roomTTL, type Command, type View } from './game/room'
 import { clickSound, freshCode, parseCode, read, record, save, type Preferences } from './user'
 
 const endpoint = import.meta.env.VITE_ROOMS || 'wss://bughouse-rooms.devinkancherlaawesome-bbc.workers.dev'
@@ -141,6 +141,30 @@ export function useRoom(prefs: Preferences, notice: (s: string) => void) {
             next.game.moves.length > (previous?.game?.moves.length ?? 0)
           ) {
             clickSound(next.game.moves.at(-1)?.san.includes('x'))
+          }
+          if (ready && previous && next.you) {
+            if (!next.game && next.swap?.to === next.you && previous.swap?.id !== next.swap.id) {
+              refs.current.notice(next.seats[next.swap.from]!.name + ' wants to swap seats')
+            } else if (!next.game && previous.you && next.you !== previous.you) {
+              refs.current.notice('Your seat · ' + seatTitle(next.you, next.options))
+            } else if (!next.game && previous.swap && !next.swap) {
+              refs.current.notice('Seat swap canceled')
+            }
+            if (next.game?.result && next.round === previous.round) {
+              const voted = next.rematch.find((s) => !previous!.rematch.includes(s))
+              const withdrawn = previous.rematch.find((s) => !next.rematch.includes(s))
+              if (voted && voted !== next.you)
+                refs.current.notice(
+                  next.seats[voted]!.name + ' requested a rematch · ' + rematchCount(next),
+                )
+              if (withdrawn && withdrawn !== next.you)
+                refs.current.notice(
+                  next.seats[withdrawn]!.name + ' canceled · Rematch ' + rematchCount(next),
+                )
+              if (withdrawn === next.you)
+                refs.current.notice('Rematch vote canceled · ' + rematchCount(next))
+            } else if (previous.game?.result && next.game && next.round !== previous.round)
+              refs.current.notice('Rematch starting')
           }
           const latest = next.messages.at(-1)
           if (

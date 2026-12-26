@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { defaults } from '../src/game/match'
 import type { Players } from '../src/game/match'
-import { createRoom, act, snapshot, wake, nextWake, seatsFor, rejoin } from '../src/game/room'
+import { createRoom, disconnect, act, snapshot, wake, nextWake, seatsFor, rejoin } from '../src/game/room'
 import type { Command, Room } from '../src/game/room'
 import { pickMove } from '../src/game/bot'
 import { parseFen } from 'chessops/fen'
@@ -406,5 +406,82 @@ describe('private premoves', () => {
     for (const i of [0, 1]) send(r, i, { type: 'rematch', round: 1 }, 6000)
     send(r, 0, { type: 'move', round: 2, board: 0, ply: 0, uci: 'a2a3' }, 9000)
     expect(r.game!.moves).toHaveLength(1)
+  })
+})
+
+describe('trading occupied seats', () => {
+  const request = (r: Room, i: number, seat: 'aw' | 'ab' | 'bb' | 'bw') =>
+    send(r, i, { type: 'swap', seat, round: r.round })
+  const answer = (r: Room, i: number, id: string, accept: boolean) =>
+    send(r, i, { type: 'answerSwap', id, accept })
+  it('exchanges both solo boards with a teammate only after that person accepts, keeping host ownership', () => {
+    const r = full(3)
+    expect(request(r, 1, 'aw')).toBeUndefined()
+    const trade = snapshot(r, keys[0], online).swap!
+    expect(trade).toMatchObject({ from: 'ab', to: 'aw' })
+    expect(snapshot(r, keys[1], online).swap).toEqual(trade)
+    for (const i of [2, 4]) expect(snapshot(r, keys[i], online).swap).toBeUndefined()
+    expect(r.seats.aw!.key).toBe(keys[0])
+    for (const i of [1, 2, 4]) expect(answer(r, i, trade.id, true)).toBeTruthy()
+    expect(answer(r, 0, trade.id, true)).toBeUndefined()
+    expect(r.host).toBe(keys[0])
+    expect(snapshot(r, keys[0], online)).toMatchObject({ host: true, you: 'ab' })
+    expect(snapshot(r, keys[1], online).you).toBe('aw')
+    expect(answer(r, 0, trade.id, true)).toBeTruthy()
+    expect(send(r, 0, { type: 'start' }, 1000)).toBeUndefined()
+    expect(move(r, 1, 0, 'e2e4', 0)).toBeUndefined()
+    expect(move(r, 2, 1, 'd2d4', 0)).toBeUndefined()
+    expect(move(r, 1, 1, 'd7d5', 1)).toBeUndefined()
+    expect(move(r, 0, 0, 'c7c5', 1)).toBeUndefined()
+    expect(request(r, 1, 'ab')).toBeTruthy()
+  })
+  it('supports decline, cancellation and stale replies without forcing the next occupant into a swap', () => {
+    const r = full()
+    expect(request(r, 4, 'aw')).toBeTruthy()
+    expect(request(r, 1, 'ab')).toBeTruthy()
+    for (const i of [1, 0]) {
+      expect(request(r, 0, 'ab')).toBeUndefined()
+      const id = snapshot(r, keys[i], online).swap!.id
+      expect(answer(r, i, id, false)).toBeUndefined()
+      expect(snapshot(r, keys[0], online).swap).toBeUndefined()
+    }
+    request(r, 1, 'aw')
+    const first = snapshot(r, keys[0], online).swap!.id
+    expect(send(r, 0, { type: 'remove', seat: 'ab' })).toBeUndefined()
+    expect(send(r, 4, { type: 'sit', seat: 'ab' })).toBeUndefined()
+    expect(request(r, 4, 'aw')).toBeUndefined()
+    expect(answer(r, 0, first, true)).toBeTruthy()
+    expect(r.seats.ab!.key).toBe(keys[4])
+    expect(send(r, 4, { type: 'leave' })).toBeUndefined()
+    expect(snapshot(r, keys[0], online).swap).toBeUndefined()
+  })
+  it('clears unanswered swaps on disconnect or game start and never lets them outlast a round', () => {
+    const r = full(3)
+    expect(request(r, 1, 'aw')).toBeUndefined()
+    expect(disconnect(r, keys[0])).toBe(true)
+    expect(snapshot(r, keys[1], online).swap).toBeUndefined()
+    expect(request(r, 1, 'aw')).toBeUndefined()
+    const { id } = snapshot(r, keys[0], online).swap!
+    send(r, 0, { type: 'start' }, 1000)
+    expect(snapshot(r, keys[0], online).swap).toBeUndefined()
+    send(r, 0, { type: 'resign', round: 1 })
+    send(r, 0, { type: 'lobby', round: 1 })
+    expect(answer(r, 0, id, true)).toBeTruthy()
+    expect(send(r, 1, { type: 'swap', round: 0, seat: 'aw' })).toBeTruthy()
+    expect(r.seats.aw!.key).toBe(keys[0])
+  })
+  it('allows two separate trades in a full four-player room and supports computer swaps', () => {
+    const r = full()
+    expect(request(r, 0, 'bw')).toBeUndefined()
+    expect(request(r, 3, 'ab')).toBeUndefined()
+    for (const i of [1, 2])
+      expect(answer(r, i, snapshot(r, keys[i], online).swap!.id, true)).toBeUndefined()
+    expect(r.seats.aw!.key).toBe(keys[2])
+    expect(r.seats.bb!.key).toBe(keys[1])
+    send(r, 0, { type: 'remove', seat: 'aw' })
+    send(r, 0, { type: 'bot', seat: 'aw' })
+    expect(request(r, 1, 'aw')).toBeUndefined()
+    expect(r.seats.aw!.key).toBe(keys[1])
+    expect(r.seats.bb!.bot).toBe(true)
   })
 })

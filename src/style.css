@@ -1163,6 +1163,58 @@ cg-board {
 .seat .text-btn:hover {
   background: var(--tint);
 }
+.seat .seat-swap {
+  flex: none;
+  min-height: 30px;
+}
+.swap-offer,
+.rematch-progress {
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  background: var(--tint);
+  font-size: 14px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.swap-offer {
+  margin-top: 12px;
+}
+.swap-offer p,
+.rematch-progress > span {
+  display: block;
+  margin: 3px 0 0;
+  font-size: 13px;
+}
+.swap-offer > div,
+.rematch-progress > div,
+.rematch-progress > div > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.swap-offer > div {
+  margin-top: 10px;
+}
+.swap-offer button {
+  flex: 1;
+  padding: 7px 5px;
+  min-height: 37px;
+  font-size: 13px;
+}
+.rematch-progress > div {
+  justify-content: space-between;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.rematch-progress > div span {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--accent);
+  border-radius: 50%;
+}
+.rematch-progress > div .accepted {
+  background: var(--accent);
+}
 .seat .icon-btn {
   width: 26px;
   height: 28px;

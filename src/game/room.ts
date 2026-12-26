@@ -20,6 +20,11 @@ export type Guest = { key: string; name: string }
 type Player = Guest & { bot?: boolean }
 export type PublicPlayer = { name: string; bot: boolean; online: boolean; host: boolean }
 export type Note = { from: Seat; text: string; at: number }
+interface Swap {
+  id: string
+  from: Seat
+  to: Seat
+}
 interface Common {
   options: Options
   round: number
@@ -29,6 +34,7 @@ interface Common {
   messages: Note[]
 }
 export interface Room extends Common {
+  swaps?: Swap[]
   host: string
   seats: Partial<Record<Seat, Player>>
   expires: number
@@ -36,11 +42,14 @@ export interface Room extends Common {
   premoves?: Partial<Record<number, { seat: Seat; uci: string }>>
 }
 export interface View extends Common {
+  swap?: Swap
   you?: Seat
   host: boolean
   seats: Partial<Record<Seat, PublicPlayer>>
 }
 export type Command =
+  | { type: 'swap'; seat: Seat; round: number }
+  | { type: 'answerSwap'; id: string; accept: boolean }
   | { type: 'sit'; seat: Seat; name?: string }
   | { type: 'remove' | 'bot'; seat: Seat }
   | { type: 'start' | 'leave' | 'fill' | 'host' }
@@ -69,6 +78,10 @@ export function seatBoard(seat: Seat) {
 }
 export function playsBothBoards(o: Options, seat: Seat) {
   return variantOf(o) === 'bughouse' && (o.players === 2 || (o.players === 3 && seat === 'aw'))
+}
+export function rematchCount(view: View) {
+  const humans = seatsFor(view.options.players).filter((s) => view.seats[s] && !view.seats[s]?.bot)
+  return view.rematch.length + '/' + humans.length
 }
 export function seatTitle(seat: Seat, o: Options) {
   const { players } = o
@@ -135,6 +148,7 @@ export function snapshot(r: Room, key: string, online: Set<string>): View {
   return {
     seats,
     host: r.host === key,
+    swap: you ? pendingSwap(r, you) : undefined,
     you,
     options: r.options,
     round: r.round,
@@ -146,6 +160,7 @@ export function snapshot(r: Room, key: string, online: Set<string>): View {
 }
 
 function reset(r: Room, now?: number) {
+  delete r.swaps
   delete r.premoves
   r.messages = []
   r.rematch = []
@@ -190,8 +205,18 @@ function playWithReply(r: Room, i: number, uci: string, now: number) {
   return true
 }
 
-export function forgetPremoves(r: Room, key: string) {
-  let changed = false
+function pendingSwap(r: Room, s: Seat) {
+  return r.swaps?.find((x) => x.from === s || x.to === s)
+}
+function cancelSwap(r: Room, s: Seat) {
+  const request = pendingSwap(r, s)
+  if (!request) return false
+  r.swaps = r.swaps!.filter((x) => x !== request)
+  return true
+}
+export function disconnect(r: Room, key: string) {
+  const s = seatOf(r, key)
+  let changed = s ? cancelSwap(r, s) : false
   for (const index of r.game?.boards.keys() ?? []) {
     const reply = r.premoves?.[index]
     if (reply && r.seats[reply.seat]?.key === key) {
@@ -217,15 +242,46 @@ function apply(r: Room, guest: Guest, c: Command, online: Set<string>, now: numb
     return
   }
   if (!game) {
+    if (c.type === 'swap' && mine && c.round === r.round && seats.includes(c.seat) && c.seat !== mine) {
+      const target = r.seats[c.seat]
+      if (!target) return denied
+      if (pendingSwap(r, mine) || pendingSwap(r, c.seat)) return 'There’s already a pending swap.'
+      if (target.bot) {
+        r.seats[c.seat] = r.seats[mine]!
+        r.seats[mine] = bot(mine)
+        return
+      }
+      if (!online.has(target.key)) return 'That player is offline.'
+      r.swaps ??= []
+      r.swaps.push({ from: mine, to: c.seat, id: crypto.randomUUID() })
+      return
+    }
+    if (c.type === 'answerSwap' && mine && typeof c.accept === 'boolean') {
+      const request = pendingSwap(r, mine)
+      if (!request || request.id !== c.id) return 'That swap request has expired.'
+      if (c.accept) {
+        const { from, to } = request
+        if (mine !== to || !r.seats[from] || !online.has(r.seats[from]!.key)) return denied
+        const original = r.seats[to]!
+        r.seats[to] = r.seats[from]!
+        r.seats[from] = original
+      }
+      cancelSwap(r, mine)
+      return
+    }
     if (c.type === 'sit' && seats.includes(c.seat)) {
       if (r.seats[c.seat]) return 'That seat is already taken.'
       const name = cleanName(c.name) || (mine ? r.seats[mine]!.name : cleanName(guest.name))
       if (!others.length) r.host = guest.key
-      if (mine) delete r.seats[mine]
+      if (mine) {
+        cancelSwap(r, mine)
+        delete r.seats[mine]
+      }
       r.seats[c.seat] = { key: guest.key, name: name || 'Guest' }
       return
     }
     if (c.type === 'leave' && mine) {
+      cancelSwap(r, mine)
       delete r.seats[mine]
       if (host) {
         const remaining = others.filter((s) => s !== mine)
@@ -245,6 +301,7 @@ function apply(r: Room, guest: Guest, c: Command, online: Set<string>, now: numb
       return
     }
     if (c.type === 'remove' && seats.includes(c.seat) && c.seat !== mine) {
+      cancelSwap(r, c.seat)
       delete r.seats[c.seat]
       return
     }

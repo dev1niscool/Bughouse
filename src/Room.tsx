@@ -26,6 +26,7 @@ import {
 import type { Game, Options } from './game/match'
 import {
   playsBothBoards,
+  rematchCount,
   seatFor,
   seatsFor,
   seatTitle,
@@ -76,6 +77,9 @@ export function Lobby({
   const [invite, setInvite] = useState('')
   const players = v.options.players,
     seats = seatsFor(players)
+  const swap = v.swap
+  const receiving = swap?.to === v.you
+  const other = swap && (receiving ? swap.from : swap.to)
   const empty = seats.filter((s) => !v.seats[s])
   const ready = seats.every((s) => v.seats[s]?.online)
 
@@ -109,6 +113,18 @@ export function Lobby({
             )}
             <b title={player.name}>{player.name}</b>
             {v.you === s && <small>You</small>}
+            {v.you && v.you !== s && player.online && !swap && (
+              <button
+                className="text-btn seat-swap"
+                title={
+                  player.bot ? 'Trade places with this computer' : 'Ask ' + player.name + ' to trade seats'
+                }
+                aria-label={(player.bot ? 'Swap with computer at ' : 'Request swap with ') + title}
+                onClick={() => send({ type: 'swap', seat: s, round: v.round })}
+              >
+                Swap
+              </button>
+            )}
             {v.host && v.you !== s && (
               <IconButton label={'Remove ' + title} onClick={() => send({ type: 'remove', seat: s })}>
                 <X />
@@ -183,6 +199,32 @@ export function Lobby({
           ))
         )}
       </div>
+      {swap && other && (
+        <div className="swap-offer" role="region" aria-label="Seat swap">
+          <strong>{receiving ? 'Swap seats with ' + v.seats[other]!.name + '?' : 'Swap requested'}</strong>
+          <p>
+            {receiving
+              ? 'You’ll play ' + seatTitle(other, v.options) + '.'
+              : 'Waiting for ' + v.seats[other]!.name + ' · ' + seatTitle(other, v.options)}
+          </p>
+          <div>
+            {receiving && (
+              <button
+                className="primary"
+                onClick={() => send({ type: 'answerSwap', id: swap.id, accept: true })}
+              >
+                Accept swap
+              </button>
+            )}
+            <button
+              className="secondary"
+              onClick={() => send({ type: 'answerSwap', id: swap.id, accept: false })}
+            >
+              {receiving ? 'Decline' : 'Cancel request'}
+            </button>
+          </div>
+        </div>
+      )}
       {!v.you && (
         <p className="detail">
           {empty.length ? 'Choose a seat to play.' : 'All seats are taken. You can watch this game.'}
@@ -467,6 +509,26 @@ export function Playing({ v, send, leave }: RoomProps) {
   )
 }
 
+export function RematchProgress({ v }: { v: View }) {
+  const people = seatsFor(v.options.players).filter((s) => v.seats[s] && !v.seats[s]?.bot)
+  if (!v.rematch.length) return null
+  const waiting = people.filter((s) => !v.rematch.includes(s))
+  const names = waiting.map((s) => (s === v.you ? 'you' : v.seats[s]!.name))
+  return (
+    <div className="rematch-progress" aria-live="polite">
+      <div>
+        <strong>Rematch {rematchCount(v)}</strong>
+        <div aria-hidden="true">
+          {people.map((s) => (
+            <span key={s} className={v.rematch.includes(s) ? 'accepted' : ''} title={v.seats[s]!.name} />
+          ))}
+        </div>
+      </div>
+      <span>{names.length ? 'Waiting for ' + names.join(', ') : 'Waiting for everyone to reconnect.'}</span>
+    </div>
+  )
+}
+
 export function Finished({
   v,
   send,
@@ -522,6 +584,7 @@ export function Finished({
         </IconButton>
       </div>
       <div className="actions">
+        {!reviewing && <RematchProgress v={v} />}
         {!reviewing && v.you && (
           <>
             <HostClaim v={v} send={send} />
@@ -532,13 +595,6 @@ export function Finished({
               <RotateCcw />
               {voted ? 'Cancel rematch' : 'Rematch'}
             </button>
-            {v.rematch.length > 0 && (
-              <p className="detail">
-                {Object.values(v.seats).some((p) => !p.online)
-                  ? 'Waiting for players to reconnect.'
-                  : 'Waiting for all players to accept.'}
-              </p>
-            )}
             {v.host && (
               <button className="secondary" onClick={() => send({ type: 'lobby', round: v.round })}>
                 Back to room

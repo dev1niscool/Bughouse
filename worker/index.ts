@@ -4,7 +4,7 @@ import {
   act,
   cleanName,
   createRoom,
-  forgetPremoves,
+  disconnect,
   nextWake,
   rejoin,
   snapshot,
@@ -172,7 +172,7 @@ export class GameRoom extends DurableObject<Env> {
     const room = this.ctx.storage.kv.get<Room>('room')
     if (room) {
       const key = (ws.deserializeAttachment() as Session | null)?.guest?.key
-      const changed = !!key && !this.participants(ws).online.has(key) && forgetPremoves(room, key)
+      const changed = !!key && !this.participants(ws).online.has(key) && disconnect(room, key)
       this.publish(room, changed, ws)
     }
   }
