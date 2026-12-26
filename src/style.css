@@ -698,8 +698,9 @@ cg-board {
 }
 .drop-ghost {
   position: fixed;
+  top: 0;
+  left: 0;
   z-index: 50;
-  transform: translate(-50%, -50%);
   pointer-events: none;
 }
 .promote {

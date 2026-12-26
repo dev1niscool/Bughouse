@@ -103,8 +103,17 @@ export function Board({
   const pending = useRef<{ uci: string; ply: number } | undefined>(undefined)
   const submitPremove = useRef(onPremove)
   submitPremove.current = onPremove
-  const [ghost, setGhost] = useState<{ x: number; y: number; role: Role; color: Color; size: number }>()
+  const [ghost, setGhost] = useState<{ role: Role; color: Color; size: number }>()
+  const ghostNode = useRef<HTMLDivElement>(null)
   const dragging = useRef<{ x: number; y: number; role: Role; color: Color; dragged: boolean } | null>(null)
+  // Keep the floating piece at the latest pointer coordinates without
+  // re-rendering the board and every drop hint for each pixel of travel.
+  function positionGhost() {
+    const d = dragging.current
+    if (ghostNode.current && d?.dragged)
+      ghostNode.current.style.transform = `translate3d(${d.x}px, ${d.y}px, 0) translate(-50%, -50%)`
+  }
+  useLayoutEffect(positionGhost, [ghost])
   const pos = useMemo(() => readPosition(b.fen), [b.fen])
   const moves = useMemo(() => (canMove ? legalMoves(pos, capture) : []), [pos, capture, canMove])
   const dests = useMemo(() => {
@@ -166,28 +175,26 @@ export function Board({
     }
   }, [prefs.coords])
 
-  useLayoutEffect(() => {
+  function clearDrop() {
+    dragging.current = null
+    setGhost(undefined)
     setDrop(undefined)
     setTarget(undefined)
+  }
+
+  useLayoutEffect(() => {
+    // If the opponent moved mid-drag, keep the selection and let the new
+    // legal moves recolor the target under the pointer before release.
+    if (!live || !canMove || !ourTurn) clearDrop()
     setPromote(undefined)
-  }, [b.ply, capture, game.options.checkmate])
+  }, [b.ply, capture, game.options.checkmate, live, canMove, ourTurn])
 
   useLayoutEffect(() => {
     const api = chess.current!
-    if (!canMove) {
-      api.cancelMove()
-      dragging.current = null
-      setGhost(undefined)
-      setDrop(undefined)
-      setPromote(undefined)
-    }
+    if (!canMove) api.cancelMove()
     // A partner's accepted takeback can remove the last piece of this type.
-    if (drop && controlled && !pos.pockets![controlled][drop]) {
-      dragging.current = null
-      setDrop(undefined)
-      setGhost(undefined)
-      setTarget(undefined)
-    }
+    const held = dragging.current?.role ?? drop
+    if (held && controlled && !pos.pockets![controlled][held]) clearDrop()
     const waiting = pending.current
     const missingDrop =
       waiting?.uci[1] === '@' && controlled && !pos.pockets![controlled][charToRole(waiting.uci[0])!]
@@ -278,10 +285,7 @@ export function Board({
     chess.current?.cancelMove()
     chess.current?.set({ fen: b.fen, turnColor: b.turn, movable: { dests } })
     setPromote(undefined)
-    dragging.current = null
-    setTarget(undefined)
-    setDrop(undefined)
-    setGhost(undefined)
+    clearDrop()
     clearQueue()
   }
   useLayoutEffect(() => {
@@ -325,16 +329,17 @@ export function Board({
       chess.current?.cancelMove()
       setDrop(d.role)
       clearQueue()
-    }
-    if (d.dragged) {
-      setTarget(squareAt(e.clientX, e.clientY))
       setGhost({
-        x: e.clientX,
-        y: e.clientY,
         role: d.role,
         color: d.color,
         size: (ground.current?.offsetWidth ?? 400) / 8,
       })
+    }
+    if (d.dragged) {
+      d.x = e.clientX
+      d.y = e.clientY
+      setTarget(squareAt(d.x, d.y))
+      positionGhost()
     }
   }
   function finish(e: PointerEvent<HTMLButtonElement>) {
@@ -411,12 +416,7 @@ export function Board({
                 }}
                 onPointerMove={drag}
                 onPointerUp={finish}
-                onPointerCancel={() => {
-                  dragging.current = null
-                  setGhost(undefined)
-                  setTarget(undefined)
-                  setDrop(undefined)
-                }}
+                onPointerCancel={clearDrop}
               >
                 <Piece role={role} color={color} />
                 {count > 1 && <b>{count}</b>}
@@ -535,7 +535,9 @@ export function Board({
         createPortal(
           <div
             className="drop-ghost"
-            style={{ top: ghost.y, left: ghost.x, width: ghost.size, height: ghost.size }}
+            ref={ghostNode}
+            aria-hidden="true"
+            style={{ width: ghost.size, height: ghost.size }}
           >
             <Piece role={ghost.role} color={ghost.color} />
           </div>,

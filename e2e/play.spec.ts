@@ -616,8 +616,23 @@ async function dropAfterShift(
   const target = await point(p, dest, i)
   await p.mouse.move(target.x, target.y, { steps: drag ? 10 : 1 })
   await expect(b.locator('.drop-target:not(.blocked)')).toHaveAttribute('data-square', dest)
-  if (drag) await p.mouse.up()
-  else await p.mouse.click(target.x, target.y)
+  if (drag) {
+    // The piece follows the pointer within a square, even if the board moved
+    // after the start of the drag. Only the square highlight stays snapped.
+    const ghost = p.locator('.drop-ghost')
+    const end = { x: Math.round(target.x) - 6, y: Math.round(target.y) + 7 }
+    await p.mouse.move(end.x, end.y)
+    await expect
+      .poll(async () => {
+        const rect = await ghost.boundingBox()
+        return rect
+          ? Math.hypot(rect.x + rect.width / 2 - end.x, rect.y + rect.height / 2 - end.y)
+          : Infinity
+      })
+      .toBeLessThan(2)
+    await p.mouse.up()
+    await expect(ghost).toHaveCount(0)
+  } else await p.mouse.click(target.x, target.y)
   await expect(b).toHaveAttribute('data-ply', String(ply + 1))
   await expectDroppedPiece(p, i, role, dest)
 }
@@ -1366,14 +1381,21 @@ test('opponent consent rewinds only Board A and returns a transferred piece whil
   for (const q of [c, d, viewer]) await expect(btn(q, 'Accept takeback on Board A')).toHaveCount(0)
   expect(await boardRects(p)).toEqual(fixed)
   await move(c, 'd2', 'd4', 1)
-  await expect(board(d, 1).getByLabel('Drop black pawn')).toBeEnabled()
-  await board(d, 1).getByLabel('Drop black pawn').click()
+  const transferred = board(d, 1).getByLabel('Drop black pawn')
+  await expect(transferred).toBeEnabled()
+  await transferred.hover()
+  await d.mouse.down()
+  const squareD2 = await point(d, 'd2', 1)
+  await d.mouse.move(squareD2.x, squareD2.y, { steps: 8 })
+  await expect(d.locator('.drop-ghost')).toBeVisible()
   await expect(board(d, 1).locator('.drop-layer')).toBeVisible()
   await expect(board(viewer, 1)).toHaveAttribute('data-ply', '1')
   await btn(viewer, 'Previous move').click()
   await expect(board(viewer, 1)).toHaveAttribute('data-ply', '0')
   await btn(b, 'Accept takeback on Board A').click()
   await expect(board(d, 1).locator('.drop-layer')).toHaveCount(0)
+  await expect(d.locator('.drop-ghost')).toHaveCount(0)
+  await d.mouse.up()
   await expect(viewer.getByText('Spectating live')).toBeVisible()
   for (const q of [p, b, c, d, viewer]) {
     await expect(board(q)).toHaveAttribute('data-ply', '2')
@@ -1568,4 +1590,49 @@ test('a computer accepts a takeback after replying, and play resumes from the re
   await btn(p, 'Resign').click()
   await btn(p, 'Confirm resignation').click()
   await expect(p.locator('.moves')).toContainText('c4')
+})
+
+test('a pocket drag crossing the opponent’s turn keeps tracking the pointer and rechecks the drop square', async ({
+  page: p,
+  browser,
+}) => {
+  await p.goto('./')
+  await btn(p, 'Crazyhouse').click()
+  await lobby(p)
+  const b = await guest(browser, p, 'Black')
+  await start(p)
+  await move(p, 'e2', 'e4')
+  await expect(board(b)).toHaveAttribute('data-ply', '1')
+  await move(b, 'd7', 'd5')
+  await expect(board(p)).toHaveAttribute('data-ply', '2')
+  await move(p, 'e4', 'd5')
+  await expect(board(b)).toHaveAttribute('data-ply', '3')
+
+  const pawn = board(p).getByLabel('Drop white pawn')
+  await expect(pawn).toBeEnabled()
+  await pawn.hover()
+  await p.mouse.down()
+  const e5 = await point(p, 'e5')
+  await p.mouse.move(e5.x, e5.y, { steps: 8 })
+  const target = board(p).locator('.drop-target')
+  await expect(target).toHaveAttribute('data-square', 'e5')
+  await expect(target).not.toHaveClass(/blocked/)
+  // Black occupies what used to be an available predrop square.
+  await move(b, 'e7', 'e5')
+  await expect(board(p)).toHaveAttribute('data-ply', '4')
+  await expect(target).toHaveClass(/blocked/)
+  await expect(p.locator('.drop-ghost')).toBeVisible()
+  const e2 = await point(p, 'e2')
+  await p.mouse.move(e2.x, e2.y, { steps: 6 })
+  await expect(target).toHaveAttribute('data-square', 'e2')
+  await expect(target).not.toHaveClass(/blocked/)
+  await p.mouse.up()
+  for (const q of [p, b]) {
+    await expect(board(q)).toHaveAttribute('data-ply', '5')
+    await expectDroppedPiece(q, 0, 'white pawn', 'e2')
+  }
+  await expect(p.locator('.drop-ghost')).toHaveCount(0)
+  await btn(p, 'Resign').click()
+  await btn(p, 'Confirm resignation').click()
+  await b.context().close()
 })
