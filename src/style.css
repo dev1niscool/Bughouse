@@ -785,6 +785,10 @@ cg-board {
     overflow-y: auto;
     scrollbar-width: thin;
   }
+  .playing:has(.actions .detail) .actions {
+    padding-top: 7px;
+    gap: 5px;
+  }
   .playing:has(.offline-alert, .actions .detail) .messages {
     height: 48px;
   }
@@ -1396,21 +1400,152 @@ cg-board {
   transform: translateY(-50%);
   width: 100%;
 }
-.chat {
-  display: flex;
-  flex-direction: column;
-  margin-top: 18px;
-  gap: 9px;
+/* Live room and spectators */
+.playing .game-info {
+  margin: 11px 0 3px;
 }
-.chat h3 {
+.watch-tools,
+.watch-tools > span,
+.chat-audience {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: var(--text);
+  font-size: 13px;
+  color: var(--muted);
+}
+.watch-tools {
+  flex: none;
+  justify-content: space-between;
+  margin: 0 0 9px;
+}
+.watch-tools button {
+  gap: 5px;
+  font-size: 13px;
+  color: var(--accent);
+}
+.watch-tools button:hover {
+  text-decoration: underline;
+}
+.watching .game-info strong {
+  color: var(--accent);
+}
+.watching .review-controls {
+  margin-top: 5px;
+}
+.match-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 26px;
+}
+.to-live {
+  padding: 5px 9px;
+  color: var(--accent);
+  background: var(--tint);
+  font-size: 13px;
+}
+.to-live:hover {
+  box-shadow: inset 0 0 0 1px var(--active-line);
+}
+.to-live .status-dot {
+  color: var(--solid);
+  margin: 0;
+}
+.watching .chat {
+  margin-top: 6px;
+}
+.leave-spectator {
+  margin-top: 5px;
+}
+.resume-live {
+  font-size: inherit;
+  color: var(--accent);
+  gap: 5px;
+  min-height: 30px;
+}
+.chat {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  margin-top: 14px;
+  gap: 7px;
+  --channel: var(--accent);
+}
+.public-chat {
+  --channel: #94c8ff;
+}
+.light .public-chat {
+  --channel: #225f98;
+}
+.channels {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-bottom: 1px solid var(--stroke);
+}
+.channels button {
+  position: relative;
+  gap: 6px;
+  flex: 1;
+  min-height: 33px;
+  font-size: 14px;
+  border-radius: 5px 5px 0 0;
+  color: var(--muted);
+}
+.channels button:hover {
+  background: var(--surface);
+}
+.channels button[aria-pressed='true'] {
+  box-shadow: inset 0 -2px var(--channel);
+  color: var(--channel);
+}
+.channels button:first-child:last-of-type {
+  flex: none;
+  padding-inline: 0;
+  cursor: default;
+  background: none;
+  box-shadow: none;
+}
+.channels .chat-audience {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+.unread {
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ffc471;
+}
+.light .unread {
+  background: #ab5500;
+}
+.chat-audience {
+  height: 30px;
+  color: var(--channel);
+  font-size: 12.5px;
+  font-weight: 540;
+}
+.chat .spectator-badge {
+  font-size: 11px;
+  background: var(--surface);
+  padding: 2px 5px;
+  border-radius: 4px;
+  color: var(--muted);
+  margin-right: 5px;
+}
+.dialog-body .chat {
+  margin: 0;
+}
+.dialog-body .messages {
+  height: clamp(100px, 30dvh, 300px);
 }
 .messages {
-  height: 78px;
+  height: 70px;
   overflow: auto;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
   font-size: 13px;
   line-height: 1.5;
@@ -1423,7 +1558,7 @@ cg-board {
   margin: 3px 0;
 }
 .messages strong {
-  color: var(--accent);
+  color: var(--channel);
   margin-right: 4px;
 }
 .quick {
@@ -1460,7 +1595,7 @@ cg-board {
   width: 36px;
   height: 36px;
   right: 2px;
-  color: var(--accent);
+  color: var(--channel);
 }
 .playing .actions {
   padding-top: 16px;
@@ -2232,10 +2367,24 @@ input:disabled {
   .playing .chat input {
     font-size: 16px;
   }
-  .playing .messages {
-    height: 55px;
+  .watching .notation {
+    order: 1;
   }
-  .playing .quick button {
+  .watching .review-controls {
+    order: 1;
+  }
+  .watching .leave-spectator {
+    order: 4;
+  }
+  .chat input {
+    font-size: 16px;
+  }
+  .playing .messages {
+    height: 72px;
+  }
+  .playing .quick button,
+  .chat-audience,
+  .channels button {
     height: 36px;
   }
   .playing .match-actions button {
@@ -2525,7 +2674,8 @@ input:disabled {
   gap: 5px;
 }
 .finished-footer .text-btn {
-  font-size: 14px;
+  font-size: 13px;
+  gap: 4px;
   padding-inline: 4px;
 }
 .analysis-turn {

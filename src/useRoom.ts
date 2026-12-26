@@ -5,7 +5,8 @@ import { rematchCount, seatTitle, roomTTL, type Command, type View } from './gam
 import { clickSound, freshCode, parseCode, read, record, save, type Preferences } from './user'
 
 const endpoint = import.meta.env.VITE_ROOMS || 'wss://bughouse-rooms.devinkancherlaawesome-bbc.workers.dev'
-const fromHash = () => (location.hash.startsWith('#room/') ? parseCode(location.hash) : '')
+const fromHash = () => (/^#(?:room|watch)\//i.test(location.hash) ? parseCode(location.hash) : '')
+const watchLink = () => /^#watch\//i.test(location.hash)
 
 export interface RecentRoom {
   code: string
@@ -37,6 +38,7 @@ function identify(room: string) {
 
 export function useRoom(prefs: Preferences, notice: (s: string) => void) {
   const [code, setCode] = useState(fromHash)
+  const [watch, setWatch] = useState(watchLink)
   const [view, setView] = useState<View>()
   const [recent, setRecent] = useState(recentRoom)
   const [online, setOnline] = useState(false)
@@ -55,6 +57,8 @@ export function useRoom(prefs: Preferences, notice: (s: string) => void) {
       creating.current = undefined
       setFailed('')
       setCode(fromHash())
+      setWatch(watchLink())
+      setAttempt((n) => n + 1)
       setView(undefined)
       setRecent(recentRoom())
     }
@@ -74,7 +78,7 @@ export function useRoom(prefs: Preferences, notice: (s: string) => void) {
       ever = false
     let previous: View | undefined, retry: number | undefined
     let timeout: number | undefined
-    const key = identify(code)
+    const key = watch ? crypto.randomUUID() : identify(code)
     alias.current =
       'Guest ' + String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(4, '0')
     const connect = () => {
@@ -92,6 +96,7 @@ export function useRoom(prefs: Preferences, notice: (s: string) => void) {
           JSON.stringify({
             type: 'hello',
             twoBoardDuel: true,
+            watch,
             key,
             name: refs.current.prefs.name || alias.current,
             create: creating.current,
@@ -106,7 +111,7 @@ export function useRoom(prefs: Preferences, notice: (s: string) => void) {
         const msg = JSON.parse(e.data)
         if (msg.type === 'missing') {
           fatal = true
-          forget(code)
+          if (!watch) forget(code)
           setFailed(msg.message)
           setOnline(false)
           socket.close()
@@ -131,7 +136,7 @@ export function useRoom(prefs: Preferences, notice: (s: string) => void) {
             ) {
               save('recent', { code, inGame: !!next.game, expires: last + roomTTL } satisfies RecentRoom)
             }
-          } else forget(code)
+          } else if (!watch) forget(code)
           if (next.game?.result && next.you && (!previous?.game?.result || next.round !== previous.round))
             record(next)
           if (
@@ -248,7 +253,7 @@ export function useRoom(prefs: Preferences, notice: (s: string) => void) {
       ws.current = null
       setOnline(false)
     }
-  }, [code, attempt])
+  }, [code, watch, attempt])
 
   const send = useCallback((cmd: Command) => {
     if (ws.current?.readyState !== WebSocket.OPEN) {
@@ -261,13 +266,14 @@ export function useRoom(prefs: Preferences, notice: (s: string) => void) {
     return true
   }, [])
 
-  function open(options?: Options, joinCode?: string) {
+  function open(options?: Options, joinCode?: string, watchOnly = false) {
     const id = joinCode || freshCode()
     creating.current = options
     setView(undefined)
     setFailed('')
     setCode(id)
-    history.pushState(null, '', '#room/' + id)
+    setWatch(watchOnly)
+    history.pushState(null, '', (watchOnly ? '#watch/' : '#room/') + id)
     window.scrollTo(0, 0)
   }
   function leave() {
@@ -279,6 +285,7 @@ export function useRoom(prefs: Preferences, notice: (s: string) => void) {
     creating.current = undefined
     setOnline(false)
     setCode('')
+    setWatch(false)
     setView(undefined)
     setFailed('')
     history.replaceState(null, '', location.pathname)
@@ -292,6 +299,20 @@ export function useRoom(prefs: Preferences, notice: (s: string) => void) {
     if (recent) forget(recent.code)
     setRecent(undefined)
   }
-  return { view, code, online, failed, offset, revision, open, leave, send, retry, recent, dismissRecent }
+  return {
+    view,
+    code,
+    watch,
+    online,
+    failed,
+    offset,
+    revision,
+    open,
+    leave,
+    send,
+    retry,
+    recent,
+    dismissRecent,
+  }
 }
 export type Connection = ReturnType<typeof useRoom>

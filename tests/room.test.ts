@@ -485,3 +485,47 @@ describe('trading occupied seats', () => {
     expect(r.seats.bb!.bot).toBe(true)
   })
 })
+
+describe('room-wide chat and live viewers', () => {
+  it('counts online spectators separately and keeps both teams private in every snapshot', () => {
+    const r = started()
+    expect(snapshot(r, keys[4], online).spectators).toBe(1)
+    expect(snapshot(r, keys[0], new Set([keys[0], keys[4]])).spectators).toBe(1)
+    expect(snapshot(r, keys[0], new Set(keys.slice(0, 4))).spectators).toBe(0)
+    for (const i of [0, 1])
+      expect(send(r, i, { type: 'chat', round: 1, text: 'Team ' + i })).toBeUndefined()
+    expect(send(r, 4, { type: 'chat', round: 1, text: 'spectator' })).toBeTruthy()
+    expect(send(r, 4, { type: 'allChat', round: 1, text: ' Nice move! ' })).toBeUndefined()
+    expect(send(r, 3, { type: 'allChat', round: 1, text: 'Thanks!' })).toBeUndefined()
+    for (const [i, key] of keys.entries()) {
+      const view = snapshot(r, key, online)
+      expect(view.everyone).toEqual([
+        { name: 'Player 4', text: 'Nice move!', at: 5000 },
+        { from: 'bb', name: 'Player 3', text: 'Thanks!', at: 5000 },
+      ])
+      expect(view.messages.map((m) => m.text)).toEqual(
+        i === 4 ? [] : [i === 0 || i === 3 ? 'Team 0' : 'Team 1'],
+      )
+      for (const secret of keys) expect(JSON.stringify(view)).not.toContain(secret)
+    }
+  })
+  it('validates and bounds Everyone on its own, including for the solo player and after the result', () => {
+    const r = started(3)
+    expect(send(r, 1, { type: 'chat', round: 1, text: 'Sit' })).toBeUndefined()
+    for (const text of ['  ', 'x'.repeat(141), '\u0001\u200d'])
+      expect(send(r, 4, { type: 'allChat', round: 1, text })).toBeTruthy()
+    for (let i = 0; i < 45; i++)
+      expect(send(r, 0, { type: 'allChat', round: 1, text: 'message ' + i })).toBeUndefined()
+    expect(snapshot(r, keys[2], online).messages[0].text).toBe('Sit')
+    expect(snapshot(r, keys[4], online).everyone).toHaveLength(40)
+    expect(snapshot(r, keys[4], online).everyone?.[0].text).toBe('message 5')
+    expect(send(r, 1, { type: 'resign', round: 1 })).toBeUndefined()
+    expect(send(r, 0, { type: 'allChat', round: 1, text: 'gg' })).toBeUndefined()
+    expect(send(r, 2, { type: 'chat', round: 1, text: 'again?' })).toBeUndefined()
+    for (const i of [0, 1, 2]) expect(send(r, i, { type: 'rematch', round: 1 })).toBeUndefined()
+    expect(r.round).toBe(2)
+    expect(send(r, 2, { type: 'allChat', round: 1, text: 'old' })).toBeTruthy()
+    expect(snapshot(r, keys[2], online).messages).toEqual([])
+    expect(snapshot(r, keys[2], online).everyone).toEqual([])
+  })
+})

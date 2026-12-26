@@ -23,7 +23,7 @@ const presets = [
   [300, 3],
 ]
 
-export function Join({ close, join }: { close: () => void; join: (id: string) => void }) {
+export function Join({ close, join }: { close: () => void; join: (id: string, watch: boolean) => void }) {
   const [value, set] = useState('')
   const [error, warn] = useState(false)
   return (
@@ -32,7 +32,7 @@ export function Join({ close, join }: { close: () => void; join: (id: string) =>
         onSubmit={(e) => {
           e.preventDefault()
           const id = parseCode(value)
-          if (id) join(id)
+          if (id) join(id, /#watch\//i.test(value))
           else warn(true)
         }}
       >

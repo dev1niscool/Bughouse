@@ -50,12 +50,26 @@ export function Rules({ close }: { close: () => void }) {
         <p>
           With <strong>three players</strong>, one person plays White A and Black B against a pair. With{' '}
           <strong>two players</strong>, each of you controls a team and sends captures to your own other
-          board. Two-player chat goes to your opponent.
+          board.
         </p>
         <h3>Crazyhouse</h3>
         <p>
           Two players share one board. Captures switch color and go into your own pocket. Standard checkmate
           is the default.
+        </p>
+        <h3>Watch a game</h3>
+        <p>
+          New visitors who open the room link during play can watch both boards. Use{' '}
+          <strong>Watch link</strong> to share a spectator view. Select a move or use the arrows to review
+          play, then choose <strong>Back to live</strong>. Use the original room link to return to your own
+          seat.
+        </p>
+        <h3>Chat</h3>
+        <p>
+          <strong>Everyone</strong> includes players and spectators. <strong>Team</strong> and piece
+          requests go only to your partner. In a two-player game, <strong>Opponent</strong> is private to
+          the two players. A dot marks unread messages. You can still chat from the results screen until the
+          next round or lobby.
         </p>
         <h3>Moves and drops</h3>
         <p>

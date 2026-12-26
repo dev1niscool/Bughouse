@@ -20,6 +20,8 @@ export type Guest = { key: string; name: string }
 type Player = Guest & { bot?: boolean }
 export type PublicPlayer = { name: string; bot: boolean; online: boolean; host: boolean }
 export type Note = { from: Seat; text: string; at: number }
+// The server supplies authors. No seat on an Everyone message means a spectator.
+export type RoomNote = { from?: Seat; name: string; text: string; at: number }
 interface Swap {
   id: string
   from: Seat
@@ -32,6 +34,7 @@ interface Common {
   draw: Seat[]
   rematch: Seat[]
   messages: Note[]
+  everyone?: RoomNote[]
 }
 export interface Room extends Common {
   swaps?: Swap[]
@@ -42,6 +45,7 @@ export interface Room extends Common {
   premoves?: Partial<Record<number, { seat: Seat; uci: string }>>
 }
 export interface View extends Common {
+  spectators?: number
   swap?: Swap
   you?: Seat
   host: boolean
@@ -55,7 +59,7 @@ export type Command =
   | { type: 'start' | 'leave' | 'fill' | 'host' }
   | { type: 'resign' | 'rematch' | 'draw' | 'lobby'; round: number }
   | { type: 'move' | 'premove'; board: number; ply: number; uci: string; round: number }
-  | { type: 'chat'; text: string; round: number }
+  | { type: 'chat' | 'allChat'; text: string; round: number }
   | { type: 'settings'; options: Options }
   | { type: 'rename'; name: string }
 
@@ -133,20 +137,25 @@ function seatOf(r: Room, key: string) {
 export function snapshot(r: Room, key: string, online: Set<string>): View {
   const you = seatOf(r, key)
   const seats: View['seats'] = {}
+  let spectators = online.size
   for (const seat of seatsFor(r.options.players)) {
     const p = r.seats[seat]
-    if (p)
+    if (p) {
+      if (!p.bot && online.has(p.key)) spectators--
       seats[seat] = {
         name: p.name,
         online: !!p.bot || online.has(p.key),
         host: p.key === r.host,
         bot: !!p.bot,
       }
+    }
   }
   const messages = r.messages.filter((m) => you && sameChat(r, m.from, you))
   const game = r.game && { ...r.game, repetitions: undefined }
   return {
     seats,
+    spectators,
+    everyone: r.everyone ?? [],
     host: r.host === key,
     swap: you ? pendingSwap(r, you) : undefined,
     you,
@@ -163,6 +172,7 @@ function reset(r: Room, now?: number) {
   delete r.swaps
   delete r.premoves
   r.messages = []
+  r.everyone = []
   r.rematch = []
   r.draw = []
   r.game = now === undefined ? undefined : startGame(r.options, now + countdown)
@@ -320,7 +330,27 @@ function apply(r: Room, guest: Guest, c: Command, online: Set<string>, now: numb
     }
     return denied
   }
-  if (!mine || !('round' in c) || c.round !== r.round) return denied
+  if (!('round' in c) || c.round !== r.round) return denied
+  if (c.type === 'chat' || c.type === 'allChat') {
+    if (typeof c.text !== 'string' || c.text.length > 140) return denied
+    const text = c.text.replace(/[\p{Cc}\p{Cf}]/gu, '').trim()
+    if (!text) return 'Enter a message.'
+    // Public messages have their own log. Neither spectators nor opponents
+    // can push private instructions out of a team's conversation.
+    if (c.type === 'allChat') {
+      const name = mine ? r.seats[mine]!.name : cleanName(guest.name) || 'Guest'
+      r.everyone ??= []
+      if (r.everyone.length >= 40) r.everyone.shift()
+      r.everyone.push({ from: mine, name, text, at: now })
+      return
+    }
+    if (!mine) return denied
+    const here = r.messages.filter((m) => sameChat(r, m.from, mine))
+    if (here.length >= 40) r.messages.splice(r.messages.indexOf(here[0]), 1)
+    r.messages.push({ from: mine, text, at: now })
+    return
+  }
+  if (!mine) return denied
   if (game.result) {
     if (c.type === 'lobby' && host) {
       reset(r)
@@ -392,16 +422,6 @@ function apply(r: Room, guest: Guest, c: Command, online: Set<string>, now: numb
     toggle(r.draw, mine)
     if (others.every((s) => r.draw.includes(s)))
       game.result = { winner: null, reason: 'agreement', board: 0, at: now }
-    return
-  }
-  if (c.type === 'chat' && typeof c.text === 'string' && c.text.length <= 140) {
-    const text = c.text.replace(/[\p{Cc}\p{Cf}]/gu, '').trim()
-    if (!text) return 'Enter a message.'
-    // Only trim this conversation. An opponent cannot clear the other
-    // team's history by sending enough messages in their own chat.
-    const here = r.messages.filter((m) => sameChat(r, m.from, mine))
-    if (here.length >= 40) r.messages.splice(r.messages.indexOf(here[0]), 1)
-    r.messages.push({ from: mine, text, at: now })
     return
   }
   return denied

@@ -51,7 +51,7 @@ export function freshCode() {
 export function parseCode(input: string) {
   const code = input
     .trim()
-    .split(/#room\//i)
+    .split(/#(?:room|watch)\//i)
     .at(-1)!
     .replace(/[-\s]/g, '')
     .toUpperCase()
@@ -116,7 +116,7 @@ export function clearHistory() {
 export function record(view: View) {
   if (!view.game?.result || !view.you) return
   const games = historyEntries()
-  const entry = { ...view, messages: [], draw: [], rematch: [] }
+  const entry = { ...view, messages: [], everyone: [], spectators: 0, draw: [], rematch: [] }
   const next = [entry, ...games.filter((h) => h.game!.started !== entry.game!.started)].slice(0, 30)
   // Preserve a reviewable copy if storage is unavailable or full. Never
   // remove a previously saved game to recover from a failed write.

@@ -181,6 +181,15 @@ it('only sends private requests to the sender and partner, even with a spectator
   expect(ack.room.messages[0].text).toBe('Need a bishop')
   expect(received.map((log) => log.length)).toEqual([1, 0, 0, 0])
   expect(received[0][0].room.messages).toEqual(ack.room.messages)
+  // A subsequent public broadcast also carries a personalized projection.
+  await exchange(others[3], { type: 'allChat', round: start.room.round, text: 'Nice opening' })
+  await Promise.all(others.map(drain))
+  for (const [i, log] of received.entries()) {
+    const room = log.at(-1)!.room
+    expect(room.everyone).toEqual([{ name: 'Test', text: 'Nice opening', at: expect.any(Number) }])
+    expect(room.messages).toEqual(i === 0 ? ack.room.messages : [])
+    if (i > 0) expect(JSON.stringify(log)).not.toContain('Need a bishop')
+  }
 })
 
 it('keeps a pending reply private through hibernation and cancels it on departure', async () => {
@@ -217,4 +226,93 @@ it('keeps a pending reply private through hibernation and cancels it on departur
   await departure
   const reply = await exchange(white, { type: 'move', board: 0, round: 1, ply: 0, uci: 'e2e4' })
   expect(reply.room.game?.moves.map((m) => m.uci)).toEqual(['e2e4'])
+})
+
+it('keeps watch links separate from a saved seat across hibernation and permits only public chat', async () => {
+  const saved = hello(true)
+  const host = await connect('WATCHENG')
+  await exchange(host, saved)
+  const watcher = await connect('WATCHENG')
+  const watching = await exchange(watcher, { ...saved, create: undefined, watch: true, name: 'Visitor' })
+  expect(watching.room.you).toBeUndefined()
+  expect(watching.room.host).toBe(false)
+  expect(watching.room.spectators).toBe(1)
+  expect((await exchange(watcher, { type: 'sit', seat: 'ab' })).type).toBe('error')
+  expect((await exchange(watcher, { type: 'fill' })).type).toBe('error')
+  const stub = exports.GameRoom.getByName('WATCHENG')
+  await runInDurableObject(stub, (_, ctx) => {
+    const r = ctx.storage.kv.get<Room>('room')!
+    r.seats.ab = { key: crypto.randomUUID(), name: 'Black' }
+    r.game = startGame(r.options, Date.now() - 300)
+    r.round = 1
+    ctx.storage.kv.put('room', r)
+  })
+  await evictDurableObject(stub)
+  for (const action of [
+    { type: 'chat', text: 'secret' },
+    { type: 'move', board: 0, uci: 'e2e4', ply: 0 },
+    { type: 'resign' },
+    { type: 'draw' },
+    { type: 'rematch' },
+  ])
+    expect((await exchange(watcher, { ...action, round: 1 })).type).toBe('error')
+  const msg = await exchange(watcher, {
+    type: 'allChat',
+    text: 'hello',
+    round: 1,
+    from: 'aw',
+    name: 'Fake host',
+  })
+  expect(msg.room.everyone).toEqual([{ name: 'Visitor', text: 'hello', at: expect.any(Number) }])
+  expect(msg.room.messages).toEqual([])
+  expect(JSON.stringify(msg)).not.toContain(saved.key)
+  const back = await connect('WATCHENG')
+  const state = await exchange(back, { ...saved, create: undefined })
+  expect(state.room.you).toBe('aw')
+  expect(state.room.spectators).toBe(1)
+  expect(state.room.everyone).toEqual(msg.room.everyone)
+})
+
+it('keeps a player connection available after the spectator limit is reached', async () => {
+  const code = 'FULLGAME'
+  const host = hello(true)
+  const socket = await connect(code)
+  await exchange(socket, host)
+  await exchange(socket, { type: 'fill' })
+  await exchange(socket, { type: 'start' })
+  for (let n = 1; n <= 20; n++) {
+    const guest = await connect(code)
+    const view = await exchange(guest, { ...hello(), watch: true })
+    expect(view.room.spectators).toBe(n)
+  }
+  const extra = await connect(code)
+  expect((await exchange(extra, hello())).message).toMatch(/spectator spots/)
+  const player = await connect(code)
+  const back = await exchange(player, { ...host, create: undefined })
+  expect(back.room.you).toBe('aw')
+  expect(back.room.spectators).toBe(20)
+})
+
+it('limits bursts in Everyone chat without blocking the player from moving', async () => {
+  const code = 'CHATSPED'
+  const host = await connect(code)
+  await exchange(host, hello(true))
+  await exchange(host, { type: 'fill' })
+  await exchange(host, { type: 'start' })
+  const stub = exports.GameRoom.getByName(code)
+  await runInDurableObject(stub, (_, ctx) => {
+    const room = ctx.storage.kv.get<Room>('room')!
+    room.game = startGame(room.options, Date.now() - 500)
+    ctx.storage.kv.put('room', room)
+  })
+  for (let i = 0; i < 5; i++) {
+    const state = await exchange(host, { type: 'allChat', round: 1, text: 'Short message ' + i })
+    expect(state.room.everyone).toHaveLength(i + 1)
+  }
+  expect((await exchange(host, { type: 'allChat', round: 1, text: 'One too many' })).message).toMatch(
+    /wait/,
+  )
+  const next = await exchange(host, { type: 'move', board: 0, uci: 'e2e4', ply: 0, round: 1 })
+  expect(next.room.game!.moves[0].uci).toBe('e2e4')
+  expect(next.room.everyone).toHaveLength(5)
 })

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import {
   ArrowLeftRight,
   CircleAlert,
+  Eye,
   Maximize2,
   Minimize2,
   LoaderCircle,
@@ -126,17 +127,19 @@ export function App() {
   const { code, online, failed, send, offset } = conn
   const view = code ? conn.view : review
   const live = !!view?.game && !view.game.result
+  const watching = live && !view?.you
   const countdown = useStart(view?.game, offset)
   const analysis = view?.game?.result ? study : undefined
   const timeline = analysis?.variation?.game ?? view?.game
   const last = timeline?.moves.length ?? 0
   const current = Math.min(last, step ?? last)
+  const rewound = watching && current < last
   const game = useMemo(() => {
     if (timeline) return analysis ? analyzeFrom(timeline, current) : replay(timeline, current)
     return view ? startGame(view.options, 0) : demo
   }, [analysis, timeline, view, demo, current])
   const home = !view && !code
-  const active = analysis ? !game.result : home ? !demo.result : live && online && !countdown
+  const active = analysis ? !game.result : home ? !demo.result : live && !!view?.you && online && !countdown
   const settings = view?.options ?? options
   const single = game.boards.length === 1
   const [light, dark] = palettes[prefs.board] ?? palettes.Brown
@@ -166,12 +169,12 @@ export function App() {
   useEffect(() => {
     const yourTurn = view?.game?.boards.some((b, i) => seatFor(settings.players, i, b.turn) === view.you)
     document.title =
-      (live && yourTurn ? 'Your move • ' : '') +
+      (watching ? 'Spectating • ' : live && yourTurn ? 'Your move • ' : '') +
       (single ? 'Crazyhouse' : 'Bughouse') +
       (code ? ' • ' + code : ' • Play online')
-  }, [code, live, single, settings, view])
+  }, [code, live, single, settings, view, watching])
   function updatePrefs(p: Preferences) {
-    if (code && view?.you && p.name !== prefs.name) send({ type: 'rename', name: p.name || 'Guest' })
+    if (code && view && p.name !== prefs.name) send({ type: 'rename', name: p.name || 'Guest' })
     setPrefs(p)
     save('preferences', p)
   }
@@ -200,7 +203,7 @@ export function App() {
     configure(next)
   }
   function go(n: number, line = timeline) {
-    setStep(n)
+    setStep(watching && n >= last ? undefined : n)
     const m = line?.moves[n - 1]
     if (m) showBoard(m.board)
   }
@@ -310,7 +313,7 @@ export function App() {
                   >
                     <span>{i === 0 ? 'Board A' : 'Board B'}</span>
                     {turn && <b>Your turn</b>}
-                    {live && mobile !== i && !!game.options.seconds && (
+                    {live && !rewound && mobile !== i && !!game.options.seconds && (
                       <BackgroundClock game={game} i={i} offset={offset} />
                     )}
                   </button>
@@ -341,7 +344,7 @@ export function App() {
                   prefs={prefs}
                   game={game}
                   flipped={flip}
-                  live={live}
+                  live={live && !rewound}
                   view={view}
                   active={active}
                   analysis={!!analysis}
@@ -349,7 +352,7 @@ export function App() {
                   revision={conn.revision}
                   onMove={(uci) => move(i, uci)}
                   onPremove={(ply, uci) =>
-                    !!view?.game &&
+                    !!view?.you &&
                     live &&
                     online &&
                     send({ type: 'premove', board: i, ply, uci, round: view.round })
@@ -383,18 +386,33 @@ export function App() {
               </div>
             ) : (
               <div className="practice-label">
-                {analysis
-                  ? game.result
-                    ? reasons[game.result.reason]
-                    : 'Analysis · ' + current + ' / ' + last
-                  : review
-                    ? 'Game review'
-                    : code && (
-                        <>
-                          <span className={'status-dot' + (online ? '' : ' reconnect')} />
-                          <span className="network-label">{online ? 'Connected' : 'Reconnecting…'}</span>
-                        </>
-                      )}
+                {analysis ? (
+                  game.result ? (
+                    reasons[game.result.reason]
+                  ) : (
+                    'Analysis · ' + current + ' / ' + last
+                  )
+                ) : review ? (
+                  'Game review'
+                ) : watching && online ? (
+                  rewound ? (
+                    <button className="resume-live" aria-label="Resume live game" onClick={() => go(last)}>
+                      <Eye size={15} /> Back to live
+                    </button>
+                  ) : (
+                    <>
+                      <Eye />
+                      Spectating
+                    </>
+                  )
+                ) : (
+                  code && (
+                    <>
+                      <span className={'status-dot' + (online ? '' : ' reconnect')} />
+                      <span className="network-label">{online ? 'Connected' : 'Reconnecting…'}</span>
+                    </>
+                  )
+                )}
               </div>
             )}
             {view && live && online && <Requests v={view} send={send} notice={notice} />}
@@ -408,7 +426,7 @@ export function App() {
                 <ArrowLeftRight />
                 <span>Flip</span>
               </button>
-              {!home && view?.game?.result && (
+              {!home && (view?.game?.result || watching) && (
                 <div className="mobile-review">
                   <button
                     className="text-btn"
@@ -490,7 +508,7 @@ export function App() {
             </button>
           </section>
         ) : !view.game ? (
-          <Lobby {...roomProps} code={code} notice={notice} />
+          <Lobby {...roomProps} code={code} notice={notice} watch={conn.watch} />
         ) : view.game.result ? (
           <Finished
             {...roomProps}
@@ -503,15 +521,15 @@ export function App() {
             endAnalysis={endAnalysis}
           />
         ) : (
-          <Playing {...roomProps} />
+          <Playing {...roomProps} key={view.round} code={code} notice={notice} go={go} current={current} />
         )}
       </main>
       {joining && (
         <Join
           close={() => join(false)}
-          join={(id) => {
+          join={(id, watch) => {
             join(false)
-            conn.open(undefined, id)
+            conn.open(undefined, id, watch)
           }}
         />
       )}

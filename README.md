@@ -27,7 +27,9 @@ Both White clocks start together. A setting of 3 + 2 gives each seat three minut
 
 ## During play
 
-- The **Need** buttons below the boards send a private request to your human partner. In two-player games, chat goes to your opponent. Spectators see the boards and player names but cannot read chat.
+- Anyone new opening a room link during play automatically spectates. **Watch link** copies a spectator view even for a browser that has a seat. A regular invite still reconnects you to your own seat. Watchers can follow both boards and clocks, flip the view, or review a move while play continues. Choose **Back to live** to catch up. The number beside the eye shows how many people are watching.
+- **Team** goes only to your partner. In a two-player game, **Opponent** is private to the two players. The **Need** buttons and quick signals always go to your partner, even with another tab open. The solo player in a three-person room has no partner.
+- **Everyone** includes all players and spectators. Spectator posts are marked. Look for a dot on the other chat tab when a message arrives. Each tab has its own draft. A room keeps the most recent 40 messages per conversation until the lobby reopens, a new game starts or the room expires.
 - Queue one move or pocket drop per board while your opponent thinks. If legal, a queued reply plays at the same clock time as the opponent’s move and earns the usual increment. A request arriving after that move uses its arrival time. Premoves promote to a queen. Tap the blue move to cancel it or press Escape to cancel both. Disconnecting clears pending premoves. Premoves, legal hints, automatic promotion, sound, theme and coordinates are in **Settings**.
 - On a phone, switch boards using **Board A** and **Board B**. A dot shows whose clock is running on the other board. The arrows above either practice board expand it.
 - If you lose the page, return to the start screen and select **Rejoin game**. This shortcut remembers your latest active seat in the same browser. You can also reopen the room link.
@@ -35,6 +37,7 @@ Both White clocks start together. A setting of 3 + 2 gives each seat three minut
 
 ## After a match
 
+- **Chat** on the result screen lets you keep talking until the next round. Messages stay out of saved match history.
 - **Rematch** shows a live count of human votes. For example, **2/3** means one person still needs to agree. A vote can be withdrawn until the next game starts. Rematches begin once all human players have accepted and reconnected.
 - **Back to room** lets the host reopen the lobby so players can trade seats before the next game. Host privileges stay with the person. Seat changes never affect a game in progress.
 - **History** opens the last 30 completed games saved in this browser. If the browser blocks saving, new games remain in the tab until it is refreshed or closed. The move list and arrow keys replay moves, clocks and pocket transfers in sequence across both boards. On phones use the arrows below the board.
@@ -42,7 +45,7 @@ Both White clocks start together. A setting of 3 + 2 gives each seat three minut
 
 ## Privacy and hosting
 
-The invite gives access to the room, including spectator access. Keep the link private. The browser sends a separate random seat key over an encrypted connection to the room server. The key is excluded from the invite and other players’ game data. Reopen the link **in the same browser profile** to reconnect. The clocks continue during disconnects. Separate people need separate devices or browser profiles.
+The room and watch links both contain the room code. Share them only with people you trust. Anyone with the code can watch a live game, read Everyone chat or join an open seat in the lobby. The watch link itself opens in spectator mode. The browser sends a separate random seat key over an encrypted connection to the room server. The key is excluded from the invite and other players’ game data. Reopen the link **in the same browser profile** to reconnect. The clocks continue during disconnects. Separate people need separate devices or browser profiles.
 
 Cloudflare stores room state, guest names, seat keys and recent chat for up to 24 hours after the last room activity. The browser can store preferences, seat keys, a recent room shortcut and up to 30 completed games without chat. Clearing site data removes that device's history and seat keys.
 

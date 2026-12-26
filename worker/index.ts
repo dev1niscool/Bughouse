@@ -34,6 +34,8 @@ export default {
 
 interface Session {
   guest?: Guest
+  watch?: boolean
+  publicPosts?: number[]
   window: number
   count: number
 }
@@ -126,10 +128,15 @@ export class GameRoom extends DurableObject<Env> {
     if (!session.guest) {
       if (packet.type !== 'hello' || typeof packet.key !== 'string' || !userKey.test(packet.key))
         return end(ws, 'Invalid session.')
-      const guest = { key: packet.key, name: cleanName(packet.name) || 'Guest' }
+      // Watch links never inherit a saved seat, even in another tab of a player.
+      session.watch = packet.watch === true
+      const guest = {
+        key: session.watch ? crypto.randomUUID() : packet.key,
+        name: cleanName(packet.name) || 'Guest',
+      }
       let created = false
       if (!room) {
-        if (!validOptions(packet.create)) return end(ws, 'Room not found or expired.')
+        if (session.watch || !validOptions(packet.create)) return end(ws, 'Room not found or expired.')
         room = createRoom(packet.create, guest, now)
         created = true
       } else if (packet.create && room.host !== guest.key)
@@ -141,6 +148,13 @@ export class GameRoom extends DurableObject<Env> {
         packet.twoBoardDuel !== true
       )
         return end(ws, 'Refresh the page to play two-player Bughouse.')
+      // Reserve a connection for each player to reconnect during a match.
+      if (room.game) {
+        const { online } = this.participants()
+        const view = snapshot(room, guest.key, online)
+        if (!view.you && (view.spectators ?? 0) >= 20)
+          return end(ws, 'All spectator spots are taken. Try again later.')
+      }
       session.guest = guest
       ws.serializeAttachment(session)
       const { online } = this.participants()
@@ -151,6 +165,24 @@ export class GameRoom extends DurableObject<Env> {
       return
     }
     if (!room) return end(ws, 'Room expired.')
+    if (
+      packet.type === 'rename' &&
+      cleanName(packet.name) &&
+      !Object.values(room.seats).some((p) => p.key === session.guest!.key)
+    ) {
+      session.guest.name = cleanName(packet.name)
+      ws.serializeAttachment(session)
+      return
+    }
+    if (session.watch && packet.type !== 'allChat')
+      return error(ws, 'Spectators can only watch and use Everyone chat.')
+    if (packet.type === 'allChat') {
+      const recent = (session.publicPosts ?? []).filter((t) => now - t < 5000)
+      if (recent.length >= 5) return error(ws, 'Please wait a moment before sending more messages.')
+      session.publicPosts = [...recent, now]
+      ws.serializeAttachment(session)
+    }
+    const finished = !!room.game?.result
     const plyCount = room.game?.moves.length
     const problem = act(room, session.guest, packet as Command, this.participants().online, now)
     if (problem) return error(ws, problem)
@@ -164,7 +196,7 @@ export class GameRoom extends DurableObject<Env> {
       session.guest.name = cleanName(packet.name)
       ws.serializeAttachment(session)
     }
-    this.publish(room, true, undefined, packet.type === 'chat' && !room.game?.result)
+    this.publish(room, true, undefined, packet.type === 'chat' && (finished || !room.game?.result))
   }
 
   webSocketClose(ws: WebSocket, code: number) {
