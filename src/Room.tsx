@@ -28,7 +28,8 @@ import { seatFor, seatsFor, seatTitle, team, type Command, type Seat, type View 
 import { Controls } from './Setup'
 import { outcome, reasons } from './results'
 import { speed, variant } from './user'
-import { Dialog, IconButton } from './ui'
+import { Dialog, IconButton, Piece } from './ui'
+import { pocketRoles } from './game/rules'
 
 interface RoomProps {
   v: View
@@ -280,6 +281,41 @@ function Moves({ game, current, go }: { game: Game; current?: number; go?: (i: n
   )
 }
 
+function humanContact(v: View) {
+  const you = v.you
+  if (!you) return
+  return seatsFor(v.options.players).find(
+    (s) =>
+      s !== you && v.seats[s] && !v.seats[s]?.bot && (v.options.players === 2 || team(s) === team(you)),
+  )
+}
+
+export function Requests({
+  v,
+  send,
+  notice,
+}: Pick<RoomProps, 'v' | 'send'> & { notice: (message: string) => void }) {
+  if (v.options.players === 2 || !humanContact(v)) return null
+  return (
+    <div className="requests" role="group" aria-label="Request a piece from your partner">
+      <span>Need</span>
+      {pocketRoles.map((role) => (
+        <button
+          key={role}
+          title={'Request ' + role}
+          aria-label={'Request ' + role}
+          onClick={() => {
+            if (send({ type: 'chat', text: 'Need a ' + role, round: v.round }))
+              notice('Asked for a ' + role)
+          }}
+        >
+          <Piece role={role} color="white" />
+        </button>
+      ))}
+    </div>
+  )
+}
+
 function Chat({ v, send }: Pick<RoomProps, 'v' | 'send'>) {
   const [text, set] = useState('')
   const list = useRef<HTMLDivElement>(null)
@@ -287,10 +323,7 @@ function Chat({ v, send }: Pick<RoomProps, 'v' | 'send'>) {
     if (list.current) list.current.scrollTop = list.current.scrollHeight
   }, [v.messages])
   const crazy = v.options.players === 2
-  const partner = Object.entries(v.seats).find(
-    ([seat]) => v.you !== seat && (crazy || team(seat as Seat) === team(v.you!)),
-  )?.[1]
-  if (!partner || partner.bot) return null
+  if (!humanContact(v)) return null
   return (
     <section className="chat">
       <h3>
@@ -311,7 +344,7 @@ function Chat({ v, send }: Pick<RoomProps, 'v' | 'send'>) {
       </div>
       {!crazy && (
         <div className="quick">
-          {['Sit', 'Go', 'Trade', 'Need ♞'].map((t) => (
+          {['Sit', 'Go', 'Trade', 'No trades'].map((t) => (
             <button onClick={() => send({ type: 'chat', round: v.round, text: t })} key={t}>
               {t}
             </button>

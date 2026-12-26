@@ -284,6 +284,7 @@ nav svg {
   padding-block: clamp(26px, 4vh, 56px) clamp(32px, 6vh, 76px);
 }
 .workspace.solo {
+  padding-block: clamp(18px, 3vh, 34px);
   --sz: min(
     calc(100vw - var(--frame) * 2 - var(--sidebar) - var(--gap)),
     max(460px, calc(100svh - 286px)),
@@ -431,8 +432,8 @@ nav svg {
 }
 .reserve {
   position: relative;
-  width: clamp(22px, 2.05vw, 32px);
-  height: 31px;
+  width: clamp(22px, 6.55cqi, 36px);
+  height: clamp(24px, 6.55cqi, 36px);
   flex-shrink: 1;
   min-width: 0;
   border-radius: 5px;
@@ -480,6 +481,11 @@ nav svg {
 .cg-wrap {
   width: 100%;
   height: 100%;
+}
+/* Chessground recalculates piece translations on the next resize event.
+   Keep the old positions inside the board during that single frame. */
+.cg-wrap cg-board:not(:has(piece.dragging)) {
+  overflow: clip;
 }
 .cg-wrap cg-container {
   width: 100% !important;
@@ -1547,6 +1553,7 @@ input:disabled {
   font-size: 15px;
   max-width: 94vw;
   width: max-content;
+  overflow-wrap: anywhere;
 }
 .toast svg {
   max-height: 17px;
@@ -1559,14 +1566,6 @@ input:disabled {
   to {
     transform: rotate(360deg);
   }
-}
-.cg-wrap coords.ranks.left {
-  left: 3px;
-  align-items: flex-start;
-}
-.cg-wrap coords.files {
-  left: -3px;
-  bottom: 1px;
 }
 @supports (width: round(down, 100px, 8px)) {
   .workspace {
@@ -1589,6 +1588,7 @@ input:disabled {
   font-size: clamp(8px, 2.3cqi, 14px);
 }
 .cg-wrap coords.ranks.left {
+  align-items: flex-start;
   left: 2px;
   top: 1px;
 }
@@ -1601,10 +1601,6 @@ input:disabled {
 }
 .pocket {
   flex: 0 0 auto;
-}
-.reserve {
-  width: clamp(22px, 6.55cqi, 36px);
-  height: clamp(24px, 6.55cqi, 36px);
 }
 @container (max-width:390px) {
   .player-bar {
@@ -1928,16 +1924,16 @@ input:disabled {
     gap: 18px;
     padding: 15px 0 28px;
   }
-  .workspace:not(.home):not(.waiting) .boards {
+  .workspace:is(:not(.home), .expanded) .boards {
     display: block;
   }
-  .workspace:not(.home) .board-stack:not(.visible) {
+  .workspace:is(:not(.home), .expanded) .board-stack:not(.visible) {
     display: none;
   }
-  .workspace:not(.home):not(.waiting) .board-title {
+  .workspace:is(:not(.home), .expanded) .board-title {
     display: none;
   }
-  .workspace:not(.home) .mobile-tabs:not(:only-child) {
+  .workspace:is(:not(.home), .expanded) .mobile-tabs {
     display: flex;
     gap: 6px;
     margin-bottom: 7px;
@@ -1960,12 +1956,7 @@ input:disabled {
     font-size: 11px;
     color: var(--accent);
   }
-  .waiting .boards {
-    display: block;
-  }
-  .waiting .board-title {
-    display: none;
-  }
+
   .home > .panel,
   .waiting > .panel {
     grid-row: 1;
@@ -1982,35 +1973,36 @@ input:disabled {
   }
   .home .board-title {
     margin-bottom: 1px;
-    gap: 6px;
+    gap: 4px;
   }
   .home .board-title h2 {
-    font-size: 14px;
+    font-size: clamp(12px, 3.6vw, 14px);
+    white-space: nowrap;
   }
   .home .board-title > span {
     width: 20px;
     height: 20px;
     font-size: 12px;
   }
-  .home .board-stack .player-bar {
+  .home:not(.expanded) .board-stack .player-bar {
     margin: 1px 0;
   }
-  .home:not(.solo) .player-bar {
+  .home:not(.solo, .expanded) .player-bar {
     flex-wrap: wrap;
     justify-content: space-between;
     height: auto;
     row-gap: 3px;
     padding: 6px 0;
   }
-  .home:not(.solo) .pocket {
+  .home:not(.solo, .expanded) .pocket {
     order: 3;
     min-width: 100%;
     justify-content: center;
   }
-  .home:not(.solo) .pocket:not(:has(.has)) {
+  .home:not(.solo, .expanded) .pocket:not(:has(.has)) {
     display: none;
   }
-  .home:not(.solo) .pocket .reserve.has {
+  .home:not(.solo, .expanded) .pocket .reserve.has {
     width: 26px;
   }
   .board-tools .practice-label {
@@ -2235,4 +2227,125 @@ input:disabled {
   color: var(--danger);
   font-size: 13px;
   overflow-wrap: anywhere;
+}
+
+.board-tools .requests {
+  display: flex;
+  gap: 4px;
+}
+.requests > span {
+  font-weight: 550;
+  margin-right: 4px;
+  color: var(--muted);
+}
+.requests button {
+  background: var(--surface);
+  width: 34px;
+  height: 34px;
+  padding: 5px;
+  border-radius: 6px;
+}
+.requests button:hover {
+  background: var(--surface-hover);
+}
+.requests button:active {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.board-title .expand-board {
+  display: none;
+}
+@container (min-width:279px) {
+  .pocket .reserve.has {
+    width: clamp(32px, 7.8cqi, 40px);
+    height: clamp(33px, 8cqi, 40px);
+  }
+  .pocket:has(.has) {
+    gap: 3px;
+  }
+  .pocket .reserve.has:not(:disabled):not(.picked) .piece {
+    animation: receive 0.55s ease-out;
+  }
+}
+@keyframes receive {
+  from {
+    filter: drop-shadow(0 0 5px var(--accent));
+    transform: scale(1.22);
+  }
+  to {
+    filter: none;
+    transform: none;
+  }
+}
+@media (max-width: 700px) {
+  .home .board-title .expand-board {
+    display: inline-flex;
+    width: 32px;
+    height: 32px;
+    margin-left: auto;
+  }
+  .home .board-title .expand-board svg {
+    width: 15px;
+    height: 15px;
+  }
+  .mobile-tabs button.collapse-board {
+    flex: 0 0 38px;
+  }
+  .mobile-tabs .collapse-board svg {
+    width: 17px;
+  }
+  .mobile-tabs .background-time {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    color: var(--text);
+  }
+  .mobile-tabs .background-time::before {
+    content: '';
+    background: #fff;
+    border: 1px solid #111;
+    height: 8px;
+    width: 8px;
+    border-radius: 50%;
+  }
+  .background-time.black::before {
+    background: #111;
+    border-color: #fff;
+  }
+  .mobile-tabs .background-time.low {
+    color: var(--danger);
+  }
+  .board-tools:has(.requests) .network-label {
+    display: none;
+  }
+  .board-tools .requests {
+    gap: 3px;
+  }
+  .requests button {
+    width: clamp(33px, 9vw, 42px);
+    height: 38px;
+  }
+  .mobile-tabs button {
+    gap: 6px;
+  }
+}
+@media (max-width: 410px) {
+  .mobile-tabs button:has(.background-time):has(b) {
+    display: grid;
+    grid-template-columns: auto auto;
+    column-gap: 6px;
+    row-gap: 0;
+    align-content: center;
+    align-items: center;
+    line-height: 1.15;
+    padding: 3px 0;
+  }
+  .mobile-tabs button:has(time) b {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+  .board-tools .requests {
+    font-size: 13px;
+  }
 }

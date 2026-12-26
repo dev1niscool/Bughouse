@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Options } from './game/match'
+import { pocketRoles } from './game/rules'
 import { roomTTL, type Command, type View } from './game/room'
 import { clickSound, freshCode, parseCode, read, record, save, type Preferences } from './user'
 
@@ -138,6 +139,25 @@ export function useRoom(prefs: Preferences, notice: (s: string) => void) {
             next.game.moves.length > (previous?.game?.moves.length ?? 0)
           ) {
             clickSound(next.game.moves.at(-1)?.san.includes('x'))
+          }
+          const latest = next.messages.at(-1)
+          if (
+            ready &&
+            latest &&
+            next.you &&
+            latest.from !== next.you &&
+            !next.game?.result &&
+            previous?.round === next.round &&
+            latest.at !== previous.messages.at(-1)?.at &&
+            next.options.players !== 2
+          ) {
+            const role = pocketRoles.find((r) => latest.text === 'Need a ' + r)
+            if (role) refs.current.notice('Partner requested a ' + role)
+            else if (
+              matchMedia('(max-width: 964px)').matches ||
+              ['Sit', 'Go', 'Trade', 'No trades'].includes(latest.text)
+            )
+              refs.current.notice('Partner · ' + latest.text)
           }
           ready = true
           ever = true

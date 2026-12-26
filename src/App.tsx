@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   ArrowLeftRight,
   CircleAlert,
+  Maximize2,
+  Minimize2,
   LoaderCircle,
   RotateCcw,
   Undo2,
@@ -11,16 +13,46 @@ import {
 } from 'lucide-react'
 import { Board } from './Board'
 import { Header } from './Header'
-import { Lobby, Playing, Finished } from './Room'
+import { Lobby, Playing, Finished, Requests } from './Room'
 import { Join, Setup } from './Setup'
-import { defaults, play, startGame, type Options, type Game } from './game/match'
+import { defaults, play, startGame, timeLeft, type Options, type Game } from './game/match'
 import { seatBoard, seatFor, type View } from './game/room'
-import { clickSound, initial, palettes, read, replay, save, unlockSound, type Preferences } from './user'
+import {
+  clickSound,
+  clock,
+  initial,
+  palettes,
+  read,
+  replay,
+  save,
+  unlockSound,
+  type Preferences,
+} from './user'
 import { useRoom } from './useRoom'
-import { IconButton } from './ui'
+import { IconButton, useTime } from './ui'
 import { reasons } from './results'
 
-function Title({ game, i, view }: { game: Game; i: number; view?: View }) {
+function BackgroundClock({ game, i, offset }: { game: Game; i: number; offset: number }) {
+  const mobile = useMemo(() => matchMedia('(max-width:700px)'), [])
+  const [small, setSmall] = useState(mobile.matches)
+  useEffect(() => {
+    const query = mobile
+    const update = () => setSmall(query.matches)
+    query.addEventListener('change', update)
+    return () => query.removeEventListener('change', update)
+  }, [mobile])
+  const turn = game.boards[i].turn
+  const now = useTime(offset, small)
+  if (!small) return null
+  const ms = timeLeft(game, i, turn, now)
+  return (
+    <time className={'background-time ' + turn + (ms < 10000 ? ' low' : '')} aria-label={turn + ' to move'}>
+      {clock(ms)}
+    </time>
+  )
+}
+
+function Title({ game, i, view, expand }: { game: Game; i: number; view?: View; expand?: () => void }) {
   const o = game.options
   const yourBoard = view?.you
     ? seatBoard(view.you) === i || (o.players === 3 && view.you === 'aw')
@@ -30,6 +62,11 @@ function Title({ game, i, view }: { game: Game; i: number; view?: View }) {
     <div className="board-title">
       <span>{i ? 'B' : 'A'}</span>
       <h2>{o.players === 2 ? 'Crazyhouse' : descriptor || 'Board ' + (i ? 'B' : 'A')}</h2>
+      {expand && (
+        <IconButton className="expand-board" label={'Expand board ' + (i ? 'B' : 'A')} onClick={expand}>
+          <Maximize2 />
+        </IconButton>
+      )}
     </div>
   )
 }
@@ -58,6 +95,13 @@ export function App() {
   const [step, setStep] = useState<number>()
   const [flip, setFlip] = useState(false)
   const [mobile, showBoard] = useState(0)
+  const [expanded, setExpanded] = useState(false)
+  const arena = useRef<HTMLDivElement>(null)
+  function expandBoard(i: number) {
+    showBoard(i)
+    setExpanded(true)
+    requestAnimationFrame(() => arena.current?.scrollIntoView({ block: 'center' }))
+  }
   const [joining, join] = useState(false)
   const [toast, setToast] = useState('')
   const wait = useRef<number | undefined>(undefined)
@@ -90,6 +134,7 @@ export function App() {
   useEffect(() => {
     setStep(undefined)
     setFlip(false)
+    setExpanded(false)
     showBoard(view?.you ? seatBoard(view.you) : 0)
   }, [code, view?.round, view?.you, review, live, single])
   useEffect(() => {
@@ -189,10 +234,11 @@ export function App() {
           'workspace' +
           (single ? ' solo' : '') +
           (home ? ' home' : '') +
+          (home && expanded && !single ? ' expanded' : '') +
           (view && !view.game ? ' waiting' : '')
         }
       >
-        <div className="arena">
+        <div className="arena" ref={arena}>
           {!single && (
             <div className="mobile-tabs">
               {game.boards.map((b, i) => {
@@ -206,9 +252,21 @@ export function App() {
                   >
                     <span>{i === 0 ? 'Board A' : 'Board B'}</span>
                     {turn && <b>Your turn</b>}
+                    {live && mobile !== i && !!game.options.seconds && (
+                      <BackgroundClock game={game} i={i} offset={offset} />
+                    )}
                   </button>
                 )
               })}
+              {home && expanded && (
+                <IconButton
+                  className="collapse-board"
+                  label="Show both boards"
+                  onClick={() => setExpanded(false)}
+                >
+                  <Minimize2 />
+                </IconButton>
+              )}
             </div>
           )}
           <div className="boards">
@@ -217,7 +275,9 @@ export function App() {
                 className={'board-stack' + (mobile === i ? ' visible' : '')}
                 key={i + '-' + (code || 'demo') + '-' + (view?.round || 0) + '-' + (single ? 'c' : 'b')}
               >
-                {!single && <Title view={view} i={i} game={game} />}
+                {!single && (
+                  <Title view={view} i={i} game={game} expand={home ? () => expandBoard(i) : undefined} />
+                )}
                 <Board
                   i={i}
                   prefs={prefs}
@@ -263,11 +323,12 @@ export function App() {
                   : code && (
                       <>
                         <span className={'status-dot' + (online ? '' : ' reconnect')} />
-                        {online ? 'Connected' : 'Reconnecting…'}
+                        <span className="network-label">{online ? 'Connected' : 'Reconnecting…'}</span>
                       </>
                     )}
               </div>
             )}
+            {view && live && online && <Requests v={view} send={send} notice={notice} />}
             <div>
               <button
                 className="text-btn"

@@ -390,3 +390,58 @@ test('a spectator cannot accidentally replace a saved player seat', async ({ pag
   await expect(btn(p, 'Rejoin room')).toHaveCount(0)
   await another.close()
 })
+
+test('mobile practice expands either board, shows a playable pocket, and keeps positions when collapsed', async ({
+  browser,
+  baseURL,
+}) => {
+  const p = await browser.newPage({ viewport: { width: 350, height: 760 }, isMobile: true, hasTouch: true })
+  await p.goto(baseURL!)
+  await expect(btn(p, 'Expand board A')).toBeVisible({ timeout: 1500 })
+  await btn(p, 'Expand board A').tap()
+  const size = await board(p).locator('cg-board').boundingBox()
+  expect(size?.width).toBeGreaterThan(300)
+  for (const uci of ['e2e4', 'd7d5', 'e4d5']) await move(p, uci.slice(0, 2), uci.slice(2), 0, false, true)
+  await btn(p, 'Board B').tap()
+  await move(p, 'd2', 'd4', 1, false, true)
+  const pawn = board(p, 1).getByRole('button', { name: 'Drop black pawn' })
+  const box = await pawn.boundingBox()
+  expect(box?.width).toBeGreaterThanOrEqual(32)
+  expect(box?.height).toBeGreaterThanOrEqual(32)
+  await pawn.tap()
+  await square(p, 'e5', 1, true)
+  await expect(board(p, 1)).toHaveAttribute('data-ply', '2')
+  await btn(p, 'Show both boards').tap()
+  await expect(board(p)).toBeVisible()
+  await expect(board(p, 1)).toBeVisible()
+  await expect(board(p)).toHaveAttribute('data-ply', '3')
+  expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBe(350)
+})
+
+test('teammates can ask for each pocket piece from the board and other players never see requests', async ({
+  page: p,
+  browser,
+}) => {
+  await p.goto('./')
+  await lobby(p)
+  const friend = await guest(browser, p, 'Black B')
+  const opponent = await guest(browser, p, 'Black A')
+  await btn(p, 'Fill with computers').click()
+  await start(p)
+  await p.setViewportSize({ width: 320, height: 768 })
+  await expect(btn(p, 'Request pawn')).toBeVisible({ timeout: 1500 })
+  await expect(btn(p, 'Board B').locator('time')).toBeVisible()
+  for (const role of ['pawn', 'knight', 'bishop', 'rook', 'queen']) {
+    await btn(p, 'Request ' + role).click()
+    await expect(friend.locator('.messages')).toContainText('Need a ' + role)
+    await expect(friend.getByRole('status')).toContainText('requested a ' + role)
+    await expect(opponent.getByText('Need a ' + role)).toHaveCount(0)
+    await expect(btn(opponent, 'Request ' + role)).toHaveCount(0)
+  }
+  expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  await btn(p, 'Resign').click()
+  await btn(p, 'Confirm resignation').click()
+  await expect(btn(friend, 'New game')).toBeVisible()
+  await friend.context().close()
+  await opponent.context().close()
+})
