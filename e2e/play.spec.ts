@@ -285,3 +285,61 @@ test('a public guest name does not reuse any part of the seat identifier', async
   await lobby(p)
   await expect(p.locator('[data-seat="White A"]')).not.toContainText('Guest DEAD', { timeout: 1000 })
 })
+
+test('two friends vs computers can share a live invite, play on different boards, and rematch', async ({
+  page: p,
+  browser,
+}) => {
+  await p.goto('./')
+  await p.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await lobby(p)
+  await btn(p, 'Copy invite link').click()
+  await expect.poll(() => p.evaluate(() => navigator.clipboard.readText())).toBe(p.url())
+  const friend = await guest(browser, p, 'Black B')
+  await btn(p, 'Fill with computers').click()
+  await start(p)
+  await expect(board(friend, 1)).toHaveAttribute('data-ply', '1')
+  await Promise.all([move(p, 'e2', 'e4'), move(friend, 'e7', 'e5', 1)])
+  await p.getByLabel('Message your partner').fill('Ready?')
+  await p.getByLabel('Message your partner').press('Enter')
+  await expect(friend.getByText(/Ready\?/)).toBeVisible()
+  await btn(p, 'Resign').click()
+  await btn(p, 'Confirm resignation').click()
+  for (const who of [p, friend]) {
+    await expect(who.getByText(/by resignation/i)).toBeVisible()
+    await btn(who, 'Rematch').click()
+  }
+  await expect(board(friend, 1)).toHaveAttribute('data-ply', '0')
+  await expect(board(p, 0)).toHaveAttribute('data-active', 'true')
+  await btn(friend, 'Resign').click()
+  await btn(friend, 'Confirm resignation').click()
+  await expect(btn(p, 'New game')).toBeVisible()
+  await friend.context().close()
+})
+for (const mate of [true, false])
+  test('Bughouse board honors both win switches, mate ' + mate, async ({ page: p, browser }) => {
+    await p.goto('./')
+    await btn(p, '3 players').click()
+    await lobby(p)
+    await btn(p, 'Edit room settings').click()
+    await toggle(p, mate ? 'Capture the king' : 'Checkmate').click()
+    await btn(p, 'Save settings').click()
+    const b = await guest(browser, p, 'Black A')
+    await btn(p, 'Fill with computers').click()
+    await start(p)
+    for (const [i, m] of ['f2f3', 'e7e5', 'g2g4', 'd8h4'].entries()) {
+      const who = i % 2 ? b : p
+      await expect(board(who)).toHaveAttribute('data-ply', String(i))
+      await move(who, m.slice(0, 2), m.slice(2))
+    }
+    if (!mate) {
+      await expect(board(p)).toHaveAttribute('data-ply', '4')
+      await expect(board(p).locator('square.check')).toHaveCount(0)
+      await move(p, 'a2', 'a3')
+      await expect(board(b)).toHaveAttribute('data-ply', '5')
+      await move(b, 'h4', 'e1')
+    }
+    for (const who of [p, b])
+      await expect(who.getByText(mate ? /by checkmate/i : /by king capture/i)).toBeVisible()
+    await b.context().close()
+  })
