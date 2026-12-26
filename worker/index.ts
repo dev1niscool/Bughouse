@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers'
-import { validOptions } from '../src/game/match'
+import { validOptions, variantOf } from '../src/game/match'
 import {
   act,
   cleanName,
@@ -128,6 +128,13 @@ export class GameRoom extends DurableObject<Env> {
         created = true
       } else if (packet.create && room.host !== guest.key)
         return end(ws, 'This code is in use. Please create a new room.')
+      // An already open first-release tab identifies any pair as Crazyhouse.
+      if (
+        room.options.players === 2 &&
+        variantOf(room.options) === 'bughouse' &&
+        packet.twoBoardDuel !== true
+      )
+        return end(ws, 'Refresh the page to play two-player Bughouse.')
       session.guest = guest
       ws.serializeAttachment(session)
       const { online } = this.participants()

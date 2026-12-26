@@ -10,7 +10,7 @@ import {
   X,
   RotateCcw,
 } from 'lucide-react'
-import { defaults, validOptions, type Options } from './game/match'
+import { defaults, validOptions, variantOf, type Options } from './game/match'
 import { minutes, parseCode } from './user'
 import { Dialog, Switch, IconButton } from './ui'
 import type { RecentRoom } from './useRoom'
@@ -149,7 +149,7 @@ export function Controls({
   locked?: boolean
 }) {
   const [custom, setCustom] = useState(false)
-  const crazy = o.players === 2
+  const crazy = variantOf(o) === 'crazyhouse'
   const standard = presets.some(([s, i]) => s === o.seconds && i === o.increment)
   function switchGame(crazyhouse: boolean) {
     if (crazyhouse !== crazy)
@@ -181,13 +181,19 @@ export function Controls({
         <section className="form-section">
           <h3>Players</h3>
           <div className="choices players">
-            <button aria-pressed={o.players === 4} onClick={() => change({ ...o, players: 4 })}>
-              4 players
-            </button>
-            <button aria-pressed={o.players === 3} onClick={() => change({ ...o, players: 3 })}>
-              3 players
-            </button>
+            {([4, 3, 2] as const).map((players) => (
+              <button
+                key={players}
+                aria-pressed={o.players === players}
+                onClick={() => change({ ...o, variant: 'bughouse', players })}
+              >
+                {players} players
+              </button>
+            ))}
           </div>
+          {o.players === 2 && (
+            <p className="detail">Each player controls both boards. Captures go to your other board.</p>
+          )}
           {o.players === 3 && (
             <p className="detail">One player controls both boards against a team of two.</p>
           )}

@@ -15,8 +15,8 @@ import { Board } from './Board'
 import { Header } from './Header'
 import { Lobby, Playing, Finished, Requests } from './Room'
 import { Join, Setup } from './Setup'
-import { defaults, play, startGame, timeLeft, type Options, type Game } from './game/match'
-import { seatBoard, seatFor, type View } from './game/room'
+import { defaults, play, startGame, timeLeft, variantOf, type Options, type Game } from './game/match'
+import { playsBothBoards, seatBoard, seatFor, type View } from './game/room'
 import {
   clickSound,
   clock,
@@ -54,14 +54,20 @@ function BackgroundClock({ game, i, offset }: { game: Game; i: number; offset: n
 
 function Title({ game, i, view, expand }: { game: Game; i: number; view?: View; expand?: () => void }) {
   const o = game.options
-  const yourBoard = view?.you
-    ? seatBoard(view.you) === i || (o.players === 3 && view.you === 'aw')
-    : i === 0 || o.players === 3
-  const descriptor = view && !view.you ? '' : yourBoard ? 'Your board' : 'Partner’s board'
+  const seat = view ? view.you : 'aw'
+  const descriptor = !seat
+    ? 'Board ' + (i ? 'B' : 'A')
+    : playsBothBoards(o, seat)
+      ? seatFor(o.players, i, 'white') === seat
+        ? 'You · White'
+        : 'You · Black'
+      : seatBoard(seat) === i
+        ? 'Your board'
+        : 'Partner’s board'
   return (
     <div className="board-title">
       <span>{i ? 'B' : 'A'}</span>
-      <h2>{o.players === 2 ? 'Crazyhouse' : descriptor || 'Board ' + (i ? 'B' : 'A')}</h2>
+      <h2>{descriptor}</h2>
       {expand && (
         <IconButton className="expand-board" label={'Expand board ' + (i ? 'B' : 'A')} onClick={expand}>
           <Maximize2 />
@@ -135,7 +141,9 @@ export function App() {
     setStep(undefined)
     setFlip(false)
     setExpanded(false)
-    showBoard(view?.you ? seatBoard(view.you) : 0)
+    showBoard(
+      view?.you === 'ab' && !single && settings.players === 2 ? 1 : view?.you ? seatBoard(view.you) : 0,
+    )
   }, [code, view?.round, view?.you, review, live, single])
   useEffect(() => {
     if (live) window.scrollTo(0, 0)
@@ -167,6 +175,7 @@ export function App() {
   function change(next: Options) {
     if (
       next.players !== options.players ||
+      variantOf(next) !== variantOf(options) ||
       next.capture !== options.capture ||
       next.checkmate !== options.checkmate
     ) {

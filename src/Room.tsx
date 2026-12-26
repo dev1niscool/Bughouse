@@ -24,7 +24,16 @@ import {
   X,
 } from 'lucide-react'
 import type { Game, Options } from './game/match'
-import { seatFor, seatsFor, seatTitle, team, type Command, type Seat, type View } from './game/room'
+import {
+  playsBothBoards,
+  seatFor,
+  seatsFor,
+  seatTitle,
+  team,
+  type Command,
+  type Seat,
+  type View,
+} from './game/room'
 import { Controls } from './Setup'
 import { outcome, reasons } from './results'
 import { speed, variant } from './user'
@@ -84,7 +93,7 @@ export function Lobby({
 
   function row(s: Seat) {
     const player = v.seats[s],
-      title = seatTitle(s, players)
+      title = seatTitle(s, v.options)
     return (
       <div key={s} className={'seat' + (s === v.you ? ' mine' : '')} data-seat={title}>
         <div>
@@ -162,7 +171,7 @@ export function Lobby({
       <div className="seat-list">
         {players === 2 ? (
           <>
-            <h3>Players</h3>
+            <h3>{variant(v.options) === 'Bughouse' ? 'Both players control two boards' : 'Players'}</h3>
             {seats.map(row)}
           </>
         ) : (
@@ -322,18 +331,18 @@ function Chat({ v, send }: Pick<RoomProps, 'v' | 'send'>) {
   useEffect(() => {
     if (list.current) list.current.scrollTop = list.current.scrollHeight
   }, [v.messages])
-  const crazy = v.options.players === 2
+  const direct = v.options.players === 2
   if (!humanContact(v)) return null
   return (
     <section className="chat">
       <h3>
         <MessageSquare size={16} />
-        {crazy ? 'Game chat' : 'Team chat'}
+        {direct ? 'Game chat' : 'Team chat'}
       </h3>
       <div className="messages" ref={list}>
         {!v.messages.length && (
           <span>
-            {crazy ? 'Send your opponent a message.' : 'Only your partner can see these messages.'}
+            {direct ? 'Send your opponent a message.' : 'Only your partner can see these messages.'}
           </span>
         )}
         {v.messages.map((m, i) => (
@@ -342,7 +351,7 @@ function Chat({ v, send }: Pick<RoomProps, 'v' | 'send'>) {
           </p>
         ))}
       </div>
-      {!crazy && (
+      {!direct && (
         <div className="quick">
           {['Sit', 'Go', 'Trade', 'No trades'].map((t) => (
             <button onClick={() => send({ type: 'chat', round: v.round, text: t })} key={t}>
@@ -359,8 +368,8 @@ function Chat({ v, send }: Pick<RoomProps, 'v' | 'send'>) {
       >
         <input
           maxLength={140}
-          aria-label={crazy ? 'Message your opponent' : 'Message your partner'}
-          placeholder={crazy ? 'Message opponent…' : 'Message partner…'}
+          aria-label={direct ? 'Message your opponent' : 'Message your partner'}
+          placeholder={direct ? 'Message opponent…' : 'Message partner…'}
           value={text}
           onChange={(e) => set(e.target.value)}
         />
@@ -388,7 +397,7 @@ export function Playing({ v, send, leave }: RoomProps) {
       ? 'Your move on both boards'
       : yours.length
         ? 'Your move' +
-          (v.options.players === 3 && v.you === 'aw' ? ' on ' + (yours[0] === 0 ? 'A' : 'B') : '')
+          (v.you && playsBothBoards(v.options, v.you) ? ' on ' + (yours[0] === 0 ? 'A' : 'B') : '')
         : 'Opponent’s move'
   return (
     <section className="panel playing">
@@ -488,7 +497,7 @@ export function Finished({
       <div className="game-info">
         <strong>
           By {reasons[result.reason]}
-          {g.boards.length === 2 && result.winner !== null
+          {g.boards.length === 2 && result.winner !== null && result.reason !== 'resign'
             ? ' on Board ' + (result.board === 0 ? 'A' : 'B')
             : ''}
         </strong>

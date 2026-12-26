@@ -6,7 +6,7 @@ import { legalMoves, readPosition } from '../src/game/rules'
 import { makeUci } from 'chessops/util'
 
 function setup(overrides: Partial<Options> = {}, fen?: string) {
-  const g = startGame({ ...defaults(4), ...overrides }, 1000)
+  const g = startGame({ ...defaults(overrides.players ?? 4), ...overrides }, 1000)
   if (fen) {
     g.boards[0].fen = fen
     g.boards[0].turn = parseFen(fen).unwrap().turn
@@ -38,10 +38,14 @@ describe('choices', () => {
       { seconds: 100000 },
       { capture: 'no' },
       { seconds: 0, increment: 2 },
-      { players: 2, checkmate: false, capture: false },
+      { players: 2, variant: 'crazyhouse', checkmate: false, capture: false },
+      { players: 3, variant: 'crazyhouse' },
+      { players: 2, variant: 'other' },
+      { players: 2, variant: null },
       { seconds: 0, checkmate: false, capture: false },
     ])
       expect(validOptions({ ...defaults(4), ...override })).toBe(false)
+    expect(validOptions({ ...defaults(2, 'bughouse'), capture: false, checkmate: false })).toBe(true)
     expect(validOptions(null)).toBe(false)
     expect(validOptions({ ...defaults(4), checkmate: false, capture: false })).toBe(true)
   })

@@ -751,9 +751,11 @@ cg-board {
   display: grid;
   gap: 7px;
 }
-.choices.players {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.choices.players button {
+  font-size: clamp(13px, 1.1vw, 15px);
+  letter-spacing: -0.2px;
 }
+.choices.players,
 .choices.speeds {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }

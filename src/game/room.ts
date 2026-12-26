@@ -7,6 +7,7 @@ import {
   play,
   startGame,
   validOptions,
+  variantOf,
   type Game,
   type Options,
   type Players,
@@ -52,15 +53,9 @@ const allSeats: Seat[] = ['aw', 'ab', 'bw', 'bb']
 const botNames: Record<Seat, string> = { aw: 'Willow', ab: 'Cedar', bw: 'Aspen', bb: 'Rowan' }
 export const seatsFor = (players: Players) => allSeats.slice(0, players)
 export function seatFor(players: Players, board: number, color: Color): Seat {
-  return board === 0
-    ? color === 'white'
-      ? 'aw'
-      : 'ab'
-    : color === 'white'
-      ? 'bw'
-      : players === 3
-        ? 'aw'
-        : 'bb'
+  if (board === 0) return color === 'white' ? 'aw' : 'ab'
+  if (color === 'white') return players === 2 ? 'ab' : 'bw'
+  return players === 4 ? 'bb' : 'aw'
 }
 export function team(seat: Seat): Team {
   return seat === 'aw' || seat === 'bb' ? 0 : 1
@@ -68,8 +63,12 @@ export function team(seat: Seat): Team {
 export function seatBoard(seat: Seat) {
   return seat === 'aw' || seat === 'ab' ? 0 : 1
 }
-export function seatTitle(seat: Seat, players: Players) {
-  if (players === 3 && seat === 'aw') return 'White A + Black B'
+export function playsBothBoards(o: Options, seat: Seat) {
+  return variantOf(o) === 'bughouse' && (o.players === 2 || (o.players === 3 && seat === 'aw'))
+}
+export function seatTitle(seat: Seat, o: Options) {
+  const { players } = o
+  if (playsBothBoards(o, seat)) return seat === 'aw' ? 'White A + Black B' : 'Black A + White B'
   const color = seat === 'aw' || seat === 'bw' ? 'White' : 'Black'
   return players === 2 ? color : color + (seatBoard(seat) === 0 ? ' A' : ' B')
 }
@@ -88,7 +87,7 @@ export function cleanName(name: unknown) {
 
 function safeOptions(o: Options) {
   const { players, seconds, increment, checkmate, capture } = o
-  return { players, seconds, increment, checkmate, capture }
+  return { players, variant: variantOf(o), seconds, increment, checkmate, capture }
 }
 export function createRoom(options: Options, host: Guest, now: number): Room {
   if (!validOptions(options)) throw new Error('Invalid settings')
@@ -192,7 +191,12 @@ function apply(r: Room, guest: Guest, c: Command, online: Set<string>, now: numb
       return
     }
     if (!host) return denied
-    if (c.type === 'settings' && validOptions(c.options) && c.options.players === r.options.players) {
+    if (
+      c.type === 'settings' &&
+      validOptions(c.options) &&
+      c.options.players === r.options.players &&
+      variantOf(c.options) === variantOf(r.options)
+    ) {
       r.options = safeOptions(c.options)
       return
     }

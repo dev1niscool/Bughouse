@@ -1,5 +1,5 @@
 import type { Game, Options } from './game/match'
-import { startGame, play } from './game/match'
+import { startGame, play, variantOf } from './game/match'
 import type { View } from './game/room'
 
 export function read<T>(key: string, fallback: T): T {
@@ -57,7 +57,8 @@ export function parseCode(input: string) {
     .toUpperCase()
   return /^[A-HJ-NP-Z2-9]{8}$/.test(code) ? code : ''
 }
-export const variant = (options: Options) => (options.players === 2 ? 'Crazyhouse' : 'Bughouse')
+export const variant = (options: Options) =>
+  variantOf(options) === 'crazyhouse' ? 'Crazyhouse' : 'Bughouse'
 export function minutes(t: number) {
   return t === 15 ? '¼' : t === 30 ? '½' : t === 45 ? '¾' : (t / 60).toString()
 }

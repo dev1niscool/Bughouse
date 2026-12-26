@@ -3,7 +3,10 @@ import { applyMove, initialFen } from './rules'
 
 export type Players = 2 | 3 | 4
 export type Team = 0 | 1
+export type Variant = 'bughouse' | 'crazyhouse'
 export interface Options {
+  // Rooms and browser history from the first release inferred this from player count.
+  variant?: Variant
   players: Players
   seconds: number
   increment: number
@@ -11,8 +14,11 @@ export interface Options {
   checkmate: boolean
 }
 
-export function defaults(players: Players): Options {
-  return { players, seconds: 180, increment: 0, capture: players !== 2, checkmate: true }
+export function variantOf(o: Pick<Options, 'variant' | 'players'>): Variant {
+  return o.variant ?? (o.players === 2 ? 'crazyhouse' : 'bughouse')
+}
+export function defaults(players: Players, variant: Variant = variantOf({ players })): Options {
+  return { players, variant, seconds: 180, increment: 0, capture: variant === 'bughouse', checkmate: true }
 }
 
 export function validOptions(value: unknown): value is Options {
@@ -20,6 +26,9 @@ export function validOptions(value: unknown): value is Options {
   const v = value as Options
   return (
     [2, 3, 4].includes(v.players) &&
+    (v.variant === undefined ||
+      v.variant === 'bughouse' ||
+      (v.variant === 'crazyhouse' && v.players === 2)) &&
     Number.isInteger(v.seconds) &&
     (v.seconds === 0 || (v.seconds >= 15 && v.seconds <= 3600)) &&
     Number.isInteger(v.increment) &&
@@ -28,7 +37,7 @@ export function validOptions(value: unknown): value is Options {
     (v.seconds > 0 || v.increment === 0) &&
     typeof v.capture === 'boolean' &&
     typeof v.checkmate === 'boolean' &&
-    (v.checkmate || v.capture || (v.players !== 2 && v.seconds > 0))
+    (v.checkmate || v.capture || (variantOf(v) === 'bughouse' && v.seconds > 0))
   )
 }
 
@@ -67,7 +76,7 @@ export function teamOf(board: number, color: Color): Team {
 
 export function startGame(options: Options, now: number): Game {
   const ms = options.seconds * 1000
-  const boards: BoardState[] = Array.from({ length: options.players === 2 ? 1 : 2 }, () => ({
+  const boards: BoardState[] = Array.from({ length: variantOf(options) === 'crazyhouse' ? 1 : 2 }, () => ({
     fen: initialFen,
     turn: 'white',
     ply: 0,
@@ -75,7 +84,7 @@ export function startGame(options: Options, now: number): Game {
     remaining: { white: ms, black: ms },
   }))
   const repetitions =
-    options.players === 2 ? { [initialFen.split(' ').slice(0, 4).join(' ')]: 1 } : undefined
+    variantOf(options) === 'crazyhouse' ? { [initialFen.split(' ').slice(0, 4).join(' ')]: 1 } : undefined
   return { options, started: now, boards, moves: [], repetitions }
 }
 

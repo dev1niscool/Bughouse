@@ -263,7 +263,7 @@ export function Board({
     const sameTeam = team(seat) === (view?.you ? team(view.you) : 0)
     const label = practice
       ? sameTeam
-        ? i === 0 || players === 3
+        ? i === 0 || players !== 4
           ? 'You'
           : 'Partner'
         : 'Opponent'

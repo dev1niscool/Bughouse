@@ -90,6 +90,7 @@ export function useRoom(prefs: Preferences, notice: (s: string) => void) {
         socket.send(
           JSON.stringify({
             type: 'hello',
+            twoBoardDuel: true,
             key,
             name: refs.current.prefs.name || guestName,
             create: creating.current,

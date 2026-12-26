@@ -118,3 +118,22 @@ it('keeps spectators from activating unattended untimed computers', async () => 
   const alarm = await runInDurableObject(stub, async (_, ctx) => ctx.storage.getAlarm())
   expect(alarm).toBeGreaterThan(Date.now() + 3600000)
 })
+it('guards a duel against outdated tabs, and accepts either generation for a saved Crazyhouse room', async () => {
+  const oldHello = hello(true)
+  const oldWire: Record<string, unknown> = { ...oldHello.create }
+  delete oldWire.variant
+  const legacy = await connect('PREVSEAT')
+  const state = await exchange(legacy, { ...oldHello, create: oldWire })
+  expect(state.room.you).toBe('aw')
+  const newTab = await connect('PREVSEAT')
+  expect((await exchange(newTab, { ...hello(), twoBoardDuel: true })).room.options.variant).toBe(
+    'crazyhouse',
+  )
+  const host = await connect('DUALSEAT')
+  const duel = await exchange(host, { ...hello(), create: defaults(2, 'bughouse'), twoBoardDuel: true })
+  expect(duel.room.options.variant).toBe('bughouse')
+  const oldTab = await connect('DUALSEAT')
+  expect((await exchange(oldTab, hello())).message).toMatch(/refresh/i)
+  const other = await connect('DUALSEAT')
+  expect((await exchange(other, { ...hello(), twoBoardDuel: true })).room.options.variant).toBe('bughouse')
+})
