@@ -6,7 +6,7 @@ Play with an invite link. No account, payment or installation is needed.
 
 1. Choose **Bughouse** or **Crazyhouse**, time control and victory rules. Choose **Create room**.
 2. Click **Invite** to copy the room link. Friends can use the link or enter the eight-character code under **Join room**. Choose your name from the guest menu.
-3. Choose seats. The host can switch seats, edit settings or **Fill with computers**. Choose **Start game** when everyone is connected.
+3. Take an open seat, or use **Swap** to trade with someone in a full room. They can accept or decline. Trading with a computer is immediate. The host can edit settings or **Fill with computers**. Choose **Start game** when everyone is connected.
 
 | Who's playing | Setup |
 | --- | --- |
@@ -19,7 +19,7 @@ Play with an invite link. No account, payment or installation is needed.
 
 ## Rules
 
-In Bughouse, a capture puts that piece into your partner's pocket on the other board. In Crazyhouse it changes color and enters your own pocket. Drag a piece or tap it and tap the destination. Drops use a turn, require an empty square and can block check or deliver mate. Pawns cannot drop on ranks 1 and 8. Captured promoted pieces revert to pawns. A win on either Bughouse board ends the match.
+In Bughouse, a capture puts that piece into your partner's pocket on the other board. In Crazyhouse it changes color and enters your own pocket. Drag a piece or tap it and tap the destination. Drops use a turn, require an empty square and can block check or deliver mate. Dragging from a pocket highlights the current target. Pawns can drop on ranks 2 through 7. Captured promoted pieces revert to pawns. A win on either Bughouse board ends the match.
 
 Bughouse starts with **Checkmate** and **Capture the king** both enabled. They are independent house rules. With king capture enabled, check warnings are hidden and players may leave a king exposed. Checkmate still wins immediately when enabled, using all legal defenses and currently held pieces. Disable king capture to require normal king safety. With both off, use timed Bughouse and wait for a partner piece if stuck. A flag or resignation loses the match. Crazyhouse starts with checkmate alone.
 
@@ -31,8 +31,14 @@ Both White clocks start together. A setting of 3 + 2 gives each seat three minut
 - Queue one move or pocket drop per board while your opponent thinks. If legal, a queued reply plays at the same clock time as the opponent’s move and earns the usual increment. A request arriving after that move uses its arrival time. Premoves promote to a queen. Tap the blue move to cancel it or press Escape to cancel both. Disconnecting clears pending premoves. Premoves, legal hints, automatic promotion, sound, theme and coordinates are in **Settings**.
 - On a phone, switch boards using **Board A** and **Board B**. A dot shows whose clock is running on the other board. The arrows above either practice board expand it.
 - If you lose the page, return to the start screen and select **Rejoin game**. This shortcut remembers your latest active seat in the same browser. You can also reopen the room link.
-- Rematches begin when all human players have accepted and reconnected. A human move withdraws an outstanding draw offer. Computers keep playing during draw discussions. Timed matches continue through disconnections. Untimed computers wait when no seated players are online.
-- Use the arrow keys or the move list to review a finished game. A single timeline preserves the order of moves and piece transfers on both boards.
+- A human move withdraws an outstanding draw offer. Computers keep playing during draw discussions. Timed matches continue through disconnections. Untimed computers wait when no seated players are online.
+
+## After a match
+
+- **Rematch** shows a live count of human votes. For example, **2/3** means one person still needs to agree. A vote can be withdrawn until the next game starts. Rematches begin once all human players have accepted and reconnected.
+- **Back to room** lets the host reopen the lobby so players can trade seats before the next game. Host privileges stay with the person. Seat changes never affect a game in progress.
+- **History** opens the last 30 completed games saved in this browser. The move list and arrow keys replay moves and pocket transfers in sequence across both boards. On phones use the arrows below the board.
+- **Analyze game** lets you play alternative moves for either side from a selected position. If the last move ended the game, analysis opens one move earlier. The blue underline marks your variation. Use **Original moves** to restore the recorded line, or **Exit analysis** to return to the result. Exploration stays local and does not change your saved game. Your variation is cleared on exit or rematch.
 
 ## Privacy and hosting
 

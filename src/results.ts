@@ -16,6 +16,7 @@ export function outcome(v: View) {
   const result = v.game?.result
   if (!result || result.winner === null) return 'Draw'
   if (v.you) return team(v.you) === result.winner ? 'You won' : 'You lost'
+  if (v.options.players === 3) return result.winner === 0 ? 'Solo player won' : 'Partners won'
   return (
     (variantOf(v.options) === 'crazyhouse'
       ? result.winner === 0

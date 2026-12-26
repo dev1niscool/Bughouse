@@ -12,7 +12,8 @@ import {
   X,
 } from 'lucide-react'
 import { Board } from './Board'
-import { Header } from './Header'
+import { analyzeFrom, startingStep, tryMove, type Analysis } from './analysis'
+import { Games, Header } from './Header'
 import { Lobby, Playing, Finished, Requests } from './Room'
 import { Join, Setup } from './Setup'
 import { defaults, play, startGame, timeLeft, variantOf, type Options, type Game } from './game/match'
@@ -97,7 +98,9 @@ export function App() {
   const [prefs, setPrefs] = useState<Preferences>(() => ({ ...initial, ...read('preferences', {}) }))
   const [options, configure] = useState<Options>(() => defaults(4))
   const [demo, setDemo] = useState(() => startGame(options, 0))
+  const [historyOpen, setHistoryOpen] = useState(false)
   const [review, setReview] = useState<View>()
+  const [study, setStudy] = useState<Analysis>()
   const [step, setStep] = useState<number>()
   const [flip, setFlip] = useState(false)
   const [mobile, showBoard] = useState(0)
@@ -124,23 +127,23 @@ export function App() {
   const view = review ?? conn.view
   const live = !!view?.game && !view.game.result
   const countdown = useStart(view?.game, offset)
-  const current = step ?? view?.game?.moves.length ?? 0
-  const game = useMemo(
-    () =>
-      view?.game
-        ? replay(view.game, Math.min(view.game.moves.length, current))
-        : view
-          ? startGame(view.options, 0)
-          : demo,
-    [view, demo, current],
-  )
+  const analysis = view?.game?.result ? study : undefined
+  const timeline = analysis?.variation?.game ?? view?.game
+  const last = timeline?.moves.length ?? 0
+  const current = Math.min(last, step ?? last)
+  const game = useMemo(() => {
+    if (timeline) return analysis ? analyzeFrom(timeline, current) : replay(timeline, current)
+    return view ? startGame(view.options, 0) : demo
+  }, [analysis, timeline, view, demo, current])
   const home = !view && !code
-  const active = home ? !demo.result : live && online && !countdown
+  const active = analysis ? !game.result : home ? !demo.result : live && online && !countdown
   const settings = view?.options ?? options
   const single = game.boards.length === 1
   const [light, dark] = palettes[prefs.board] ?? palettes.Brown
   const vars = { '--square-light': light, '--square-dark': dark } as CSSProperties
-  useEffect(() => {
+  useLayoutEffect(() => {
+    setStudy(undefined)
+    setHistoryOpen(false)
     setStep(undefined)
     setFlip(false)
     setExpanded(false)
@@ -195,9 +198,39 @@ export function App() {
     }
     configure(next)
   }
+  function go(n: number, line = timeline) {
+    setStep(n)
+    const m = line?.moves[n - 1]
+    if (m) showBoard(m.board)
+  }
+  function analyze() {
+    const original = view!.game!
+    const start = startingStep(original, current)
+    setStudy({ entry: current })
+    go(start)
+    if (start !== current) showBoard(original.result!.board)
+    window.scrollTo(0, 0)
+  }
+  function endAnalysis(restore: boolean) {
+    if (!analysis) return
+    const n = restore ? analysis.variation!.from : analysis.entry
+    setStudy(restore ? { entry: analysis.entry } : undefined)
+    go(n, view!.game)
+  }
   function move(i: number, uci: string) {
     if (!active) return
-    if (home) {
+    if (analysis) {
+      const recorded = timeline?.moves[current]
+      if (recorded?.board === i && recorded.uci === uci) go(current + 1)
+      else {
+        const line = tryMove(game, i, uci)
+        if (!line) return
+        const from = Math.min(current, analysis.variation?.from ?? current)
+        setStudy({ ...analysis, variation: { from, game: line } })
+        go(current + 1, line)
+      }
+      if (prefs.sound) clickSound()
+    } else if (home) {
       setDemo((before) => {
         const g = structuredClone(before)
         // A practice move does not consume or earn time.
@@ -214,6 +247,7 @@ export function App() {
   function homePage() {
     if (code) conn.leave()
     setReview(undefined)
+    setStudy(undefined)
     setStep(undefined)
     reset()
     window.scrollTo(0, 0)
@@ -230,17 +264,28 @@ export function App() {
         prefs={prefs}
         change={updatePrefs}
         reviewing={!!review}
-        inGame={!!code}
+        inGame={!!code && !view?.game?.result}
         play={() => {
           if (review) homePage()
           else window.scrollTo({ top: 0, behavior: 'smooth' })
         }}
-        review={(v) => {
-          setStep(undefined)
-          setReview(v)
-          window.scrollTo(0, 0)
-        }}
+        showHistory={() => setHistoryOpen(true)}
       />
+      {historyOpen && !live && (
+        <Games
+          close={() => setHistoryOpen(false)}
+          review={(v) => {
+            setHistoryOpen(false)
+            setStudy(undefined)
+            setStep(undefined)
+            if (!code || v.game?.started !== conn.view?.game?.started) {
+              if (code) conn.leave()
+              setReview(v)
+            }
+            window.scrollTo(0, 0)
+          }}
+        />
+      )}
       <main
         className={
           'workspace' +
@@ -298,6 +343,7 @@ export function App() {
                   live={live}
                   view={view}
                   active={active}
+                  analysis={!!analysis}
                   offset={offset}
                   revision={conn.revision}
                   onMove={(uci) => move(i, uci)}
@@ -336,14 +382,18 @@ export function App() {
               </div>
             ) : (
               <div className="practice-label">
-                {review
-                  ? 'Game review'
-                  : code && (
-                      <>
-                        <span className={'status-dot' + (online ? '' : ' reconnect')} />
-                        <span className="network-label">{online ? 'Connected' : 'Reconnecting…'}</span>
-                      </>
-                    )}
+                {analysis
+                  ? game.result
+                    ? reasons[game.result.reason]
+                    : 'Analysis · ' + current + ' / ' + last
+                  : review
+                    ? 'Game review'
+                    : code && (
+                        <>
+                          <span className={'status-dot' + (online ? '' : ' reconnect')} />
+                          <span className="network-label">{online ? 'Connected' : 'Reconnecting…'}</span>
+                        </>
+                      )}
               </div>
             )}
             {view && live && online && <Requests v={view} send={send} notice={notice} />}
@@ -357,6 +407,26 @@ export function App() {
                 <ArrowLeftRight />
                 <span>Flip</span>
               </button>
+              {!home && view?.game?.result && (
+                <div className="mobile-review">
+                  <button
+                    className="text-btn"
+                    disabled={!current}
+                    aria-label="Step back"
+                    onClick={() => go(current - 1)}
+                  >
+                    <Undo2 />
+                  </button>
+                  <button
+                    className="text-btn"
+                    disabled={current === last}
+                    aria-label="Step forward"
+                    onClick={() => go(current + 1)}
+                  >
+                    <Undo2 />
+                  </button>
+                </div>
+              )}
               {home && (
                 <>
                   <button
@@ -421,7 +491,16 @@ export function App() {
         ) : !view.game ? (
           <Lobby {...roomProps} code={code} notice={notice} />
         ) : view.game.result ? (
-          <Finished {...roomProps} reviewing={!!review} current={current} go={setStep} />
+          <Finished
+            {...roomProps}
+            reviewing={!!review}
+            current={current}
+            go={go}
+            showHistory={() => setHistoryOpen(true)}
+            analysis={analysis}
+            analyze={analyze}
+            endAnalysis={endAnalysis}
+          />
         ) : (
           <Playing {...roomProps} />
         )}

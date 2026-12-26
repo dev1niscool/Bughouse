@@ -323,6 +323,7 @@ test('two friends vs computers can share a live invite, play on different boards
   for (const who of [p, friend]) {
     await expect(who.getByText(/by resignation/i)).toBeVisible()
     await btn(who, 'Rematch').click()
+    if (who === p) await expect(friend.locator('.rematch-progress')).toContainText('Rematch 1/2')
   }
   await expect(board(friend, 1)).toHaveAttribute('data-ply', '0')
   await expect(board(p, 0)).toHaveAttribute('data-active', 'true')
@@ -812,6 +813,140 @@ test('a full three-player room can trade the solo seat, then show live rematch v
   await btn(b, 'Request swap with White B').click()
   await btn(c, 'Accept swap').click()
   await expect(c.locator('[data-seat="' + solo + '"]')).toContainText('You')
+  await b.context().close()
+  await c.context().close()
+})
+
+test('analysis can branch on either board, restore the original, and keep the saved match unmodified', async ({
+  page: p,
+  browser,
+}) => {
+  await p.goto('./')
+  await btn(p, '2 players').click()
+  await lobby(p)
+  const b = await guest(browser, p, 'Black A + White B')
+  await start(p)
+  for (const [n, [who, i, uci]] of (
+    [
+      [p, 0, 'e2e4'],
+      [b, 0, 'd7d5'],
+      [p, 0, 'e4d5'],
+      [b, 1, 'd2d4'],
+    ] as const
+  ).entries()) {
+    await expect(who.locator('.notation-row button')).toHaveCount(n)
+    await move(who, uci.slice(0, 2), uci.slice(2), i)
+  }
+  await expect(board(p, 1)).toHaveAttribute('data-ply', '1')
+  await btn(p, 'Resign').click()
+  await btn(p, 'Confirm resignation').click()
+  await expect(btn(p, 'Game history')).toBeEnabled()
+  await btn(p, 'Analyze game').click()
+  await expect(p.getByRole('heading', { name: 'Analysis' })).toBeVisible()
+  await expect(board(p, 1).getByRole('button', { name: 'Drop black pawn' })).toBeEnabled()
+  await board(p, 1).getByRole('button', { name: 'Drop black pawn' }).click()
+  await square(p, 'd2', 1)
+  await expect(board(p, 1)).toHaveAttribute('data-ply', '2')
+  await expect(p.getByText(/Variation from/)).toBeVisible()
+  await expect(board(b, 1)).toHaveAttribute('data-ply', '1')
+  await btn(p, 'Previous move').click()
+  await expect(board(p, 1)).toHaveAttribute('data-ply', '1')
+  await p.keyboard.press('ArrowRight')
+  await expect(board(p, 1)).toHaveAttribute('data-ply', '2')
+  await btn(p, 'Original moves').click()
+  await expect(board(p, 1)).toHaveAttribute('data-ply', '1')
+  await btn(p, 'Starting position').click()
+  await move(p, 'g1', 'f3')
+  await move(p, 'g8', 'f6')
+  await expect(board(p, 1)).toHaveAttribute('data-ply', '0')
+  await btn(p, 'Original moves').click()
+  await btn(p, 'Final position').click()
+  await expect(board(p)).toHaveAttribute('data-ply', '3')
+  await expect(board(p, 1)).toHaveAttribute('data-ply', '1')
+  await btn(b, 'Rematch').click()
+  await expect(p.locator('.rematch-progress')).toContainText('Rematch 1/2')
+  await btn(p, 'Exit analysis').click()
+  await btn(p, 'New game').click()
+  await p.reload()
+  await btn(p, 'Game history').click()
+  const saved = p.getByRole('button', { name: /Review Bughouse/ }).first()
+  await expect(saved).toContainText('4 moves')
+  await saved.click()
+  await expect(board(p)).toHaveAttribute('data-ply', '3')
+  await expect(board(p, 1)).toHaveAttribute('data-ply', '1')
+  await btn(p, 'Analyze game').click()
+  await btn(p, 'Previous move').click()
+  await move(p, 'c2', 'c4', 1)
+  await expect(p.locator('.notation-row button.variation')).toHaveCount(1)
+  await b.context().close()
+})
+test('after checkmate, analysis opens before mate and a different reply leaves the stored result intact', async ({
+  page: p,
+  browser,
+}) => {
+  await p.goto('./')
+  await btn(p, 'Crazyhouse').click()
+  await lobby(p)
+  const b = await guest(browser, p, 'Black')
+  await start(p)
+  for (const [i, m] of ['f2f3', 'e7e5', 'g2g4', 'd8h4'].entries()) {
+    const who = i % 2 ? b : p
+    await expect(board(who)).toHaveAttribute('data-ply', String(i))
+    await move(who, m.slice(0, 2), m.slice(2))
+  }
+  await btn(p, 'Analyze game').click()
+  await expect(board(p)).toHaveAttribute('data-ply', '3')
+  await move(p, 'b8', 'c6')
+  await expect(p.getByText('Nc6')).toBeVisible()
+  await btn(p, 'Exit analysis').click()
+  await expect(p.getByText('Qh4#')).toBeVisible()
+  await btn(p, 'Game history').click()
+  await expect(p.getByRole('button', { name: /Review Crazyhouse/ })).toContainText('You lost')
+  await b.context().close()
+})
+
+test('phone users can cancel a premove by touch and reopen a match from the result panel', async ({
+  browser,
+  baseURL,
+  browserName,
+}) => {
+  const p = await browser.newPage({
+    viewport: { width: 320, height: 720 },
+    hasTouch: true,
+    isMobile: browserName !== 'firefox',
+  })
+  await p.goto(baseURL!)
+  await btn(p, '3 players').tap()
+  await lobby(p)
+  const b = await guest(browser, p, 'Black A')
+  const c = await guest(browser, p, 'White B')
+  await start(p)
+  await btn(p, 'Board B').tap()
+  await square(p, 'e7', 1, true)
+  await square(p, 'e5', 1, true)
+  const cancel = board(p, 1).getByRole('button', { name: /Cancel premove/ })
+  await expect(cancel).toContainText('e7–e5')
+  await cancel.tap()
+  await expect(cancel).toHaveCount(0)
+  await move(c, 'd2', 'd4', 1)
+  await expect(board(p, 1)).toHaveAttribute('data-ply', '1')
+  await move(p, 'e7', 'e6', 1, false, true)
+  await btn(c, 'Resign').click()
+  await btn(c, 'Confirm resignation').click()
+  await btn(p, 'Match history').tap({ timeout: 4500 })
+  const saved = p.getByRole('button', { name: /Review Bughouse/ }).first()
+  await expect(saved).toContainText('2 moves')
+  await saved.tap()
+  await btn(p, 'Analyze game').tap()
+  await expect(btn(p, 'Board B')).toHaveAttribute('aria-pressed', 'true')
+  await btn(p, 'Step back').tap()
+  await expect(board(p, 1)).toHaveAttribute('data-ply', '1')
+  await move(p, 'c7', 'c5', 1, false, true)
+  await expect(p.getByText(/Variation from/)).toBeVisible()
+  expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  await btn(p, 'Exit analysis').tap()
+  await btn(p, 'Back to room').tap()
+  await expect(btn(p, 'Start game')).toBeVisible()
   await b.context().close()
   await c.context().close()
 })

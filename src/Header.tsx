@@ -11,13 +11,13 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react'
-import { cleanName, type View } from './game/room'
+import { cleanName, seatsFor, team, type View } from './game/room'
 import { palettes, read, save, speed, unlockSound, variant, type Preferences } from './user'
 import { Dialog, IconButton, Switch } from './ui'
 import { outcome } from './results'
 
 const source = 'https://github.com/dev1niscool/Bughouse'
-type Menu = 'name' | 'settings' | 'history' | 'rules' | undefined
+type Menu = 'name' | 'settings' | 'rules' | undefined
 
 export function Rules({ close }: { close: () => void }) {
   return (
@@ -26,7 +26,8 @@ export function Rules({ close }: { close: () => void }) {
         <h3>Play with friends</h3>
         <p>
           Choose a variant and create a room. Share the invite link or code, choose seats, then start when
-          everyone is connected. You can fill empty seats with computers.
+          everyone is connected. You can fill empty seats with computers. Tap <strong>Swap</strong> to trade
+          seats. A human player must accept. A computer trades immediately.
         </p>
         <h3>Bughouse</h3>
         <p>
@@ -91,6 +92,17 @@ export function Rules({ close }: { close: () => void }) {
         <p>
           Stalemate, simultaneous first flags for opposing teams, or agreement by all human players draws
           the match. Crazyhouse also draws on threefold repetition including pockets.
+        </p>
+        <h3>After the match</h3>
+        <p>
+          Vote for a rematch or let the host return everyone to the room to change seats. A count of 2/3
+          means two of the three people have voted. Computers join automatically.
+        </p>
+        <p>
+          Open <strong>History</strong> to revisit your last 30 games on this device. Choose{' '}
+          <strong>Analyze game</strong>
+          and select a move to play a different line on either board. Use <strong>Original moves</strong> to
+          return. Your analysis is private.
         </p>
         <h3>Practice</h3>
         <p>
@@ -169,7 +181,15 @@ function Appearance({
   )
 }
 
-function Games({ close, review }: { close: () => void; review: (v: View) => void }) {
+function opponentNames(v: View) {
+  if (!v.you) return 'Spectator'
+  return seatsFor(v.options.players)
+    .filter((s) => team(s) !== team(v.you!))
+    .map((s) => v.seats[s]?.name)
+    .join(' & ')
+}
+
+export function Games({ close, review }: { close: () => void; review: (v: View) => void }) {
   const [games, setGames] = useState(() => read<View[]>('history', []))
   const [confirm, setConfirm] = useState(false)
   return (
@@ -196,6 +216,9 @@ function Games({ close, review }: { close: () => void; review: (v: View) => void
                   <b>
                     {variant(v.options)} · {speed(v.options)}
                   </b>
+                  <span className="opponents" title={opponentNames(v)}>
+                    vs {opponentNames(v)}
+                  </span>
                   <span>
                     {new Date(v.game!.started).toLocaleString(undefined, {
                       dateStyle: 'medium',
@@ -203,7 +226,12 @@ function Games({ close, review }: { close: () => void; review: (v: View) => void
                     })}
                   </span>
                 </div>
-                <strong>{outcome(v)}</strong>
+                <strong>
+                  {outcome(v)}
+                  <small>
+                    {v.game!.moves.length} {v.game!.moves.length === 1 ? 'move' : 'moves'}
+                  </small>
+                </strong>
                 <ChevronRight />
               </button>
             ))}
@@ -268,14 +296,14 @@ export function Header({
   prefs,
   change,
   play,
-  review,
+  showHistory,
   reviewing,
   inGame,
 }: {
   prefs: Preferences
   change: (p: Preferences) => void
   play: () => void
-  review: (v: View) => void
+  showHistory: () => void
   reviewing: boolean
   inGame: boolean
 }) {
@@ -297,7 +325,7 @@ export function Header({
               className={reviewing ? 'current' : ''}
               disabled={inGame}
               aria-label="Game history"
-              onClick={() => open('history')}
+              onClick={showHistory}
             >
               <History />
               <span>Game history</span>
@@ -339,15 +367,6 @@ export function Header({
       {menu === 'rules' && <Rules close={close} />}
       {menu === 'settings' && <Appearance prefs={prefs} change={change} close={close} />}
       {menu === 'name' && <Name prefs={prefs} change={change} close={close} />}
-      {menu === 'history' && (
-        <Games
-          close={close}
-          review={(v) => {
-            close()
-            review(v)
-          }}
-        />
-      )}
     </>
   )
 }

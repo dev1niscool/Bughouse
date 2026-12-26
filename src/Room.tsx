@@ -10,6 +10,8 @@ import {
   Copy,
   Flag,
   Handshake,
+  GitBranch,
+  History,
   Link2,
   LogOut,
   MessageSquare,
@@ -23,6 +25,7 @@ import {
   UsersRound,
   X,
 } from 'lucide-react'
+import type { Analysis } from './analysis'
 import type { Game, Options } from './game/match'
 import {
   playsBothBoards,
@@ -193,7 +196,7 @@ export function Lobby({
         ) : (
           [0, 1].map((t) => (
             <div key={t}>
-              <h3>{players === 3 && t === 0 ? 'Solo player' : 'Team ' + (t + 1)}</h3>
+              <h3>{players === 3 ? (t === 0 ? 'Solo player' : 'Partners') : 'Team ' + (t + 1)}</h3>
               {seats.filter((s) => team(s) === t).map(row)}
             </div>
           ))
@@ -279,7 +282,17 @@ export function Lobby({
   )
 }
 
-function Moves({ game, current, go }: { game: Game; current?: number; go?: (i: number) => void }) {
+function Moves({
+  game,
+  current,
+  go,
+  from,
+}: {
+  game: Game
+  current?: number
+  go?: (i: number) => void
+  from?: number
+}) {
   const active = useRef<HTMLButtonElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const selected = current ?? game.moves.length
@@ -312,7 +325,18 @@ function Moves({ game, current, go }: { game: Game; current?: number; go?: (i: n
                   m ? (
                     <button
                       key={j}
-                      className={m.num === selected ? 'chosen' : ''}
+                      className={
+                        (m.num === selected ? 'chosen' : '') +
+                        (from !== undefined && m.num > from ? ' variation' : '')
+                      }
+                      aria-current={m.num === selected ? 'step' : undefined}
+                      title={
+                        (lines.length === 2 ? 'Board ' + (i ? 'B' : 'A') + ' · ' : '') +
+                        'Move ' +
+                        m.num +
+                        ' · ' +
+                        m.san
+                      }
                       ref={m.num === selected ? active : null}
                       disabled={!go}
                       onClick={() => go?.(m.num)}
@@ -536,9 +560,21 @@ export function Finished({
   reviewing,
   current,
   go,
-}: RoomProps & { reviewing: boolean; current: number; go: (n: number) => void }) {
-  const g = v.game!,
-    result = g.result!,
+  showHistory,
+  analyze,
+  endAnalysis,
+  analysis,
+}: RoomProps & {
+  reviewing: boolean
+  current: number
+  go: (n: number) => void
+  analysis?: Analysis
+  showHistory: () => void
+  analyze: () => void
+  endAnalysis: (restore: boolean) => void
+}) {
+  const g = analysis?.variation?.game ?? v.game!,
+    result = v.game!.result!,
     last = g.moves.length
   const voted = v.you && v.rematch.includes(v.you)
   useEffect(() => {
@@ -552,20 +588,49 @@ export function Finished({
   }, [go, current, last])
   return (
     <section className="panel finished">
-      <h2>
-        <Trophy />
-        {outcome(v)}
-      </h2>
-      <div className="game-info">
-        <strong>
-          By {reasons[result.reason]}
-          {g.boards.length === 2 && result.winner !== null && result.reason !== 'resign'
-            ? ' on Board ' + (result.board === 0 ? 'A' : 'B')
-            : ''}
-        </strong>
-        <span>{ruleLine(v.options)}</span>
-      </div>
-      <Moves game={g} current={current} go={go} />
+      {analysis ? (
+        <>
+          <h2>
+            <GitBranch />
+            Analysis
+          </h2>
+          <div className="game-info">
+            <strong>
+              {analysis.variation
+                ? analysis.variation.from
+                  ? 'Variation from move ' + analysis.variation.from
+                  : 'Variation from the start'
+                : 'Original game'}
+            </strong>
+            <span>
+              Step through moves or try a different move for either side. Your saved game stays intact.
+            </span>
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="result-heading">
+            <h2>
+              <Trophy />
+              {outcome(v)}
+            </h2>
+            <button type="button" aria-label="Match history" className="text-btn" onClick={showHistory}>
+              <History />
+              History
+            </button>
+          </div>
+          <div className="game-info">
+            <strong>
+              By {reasons[result.reason]}
+              {g.boards.length === 2 && result.winner !== null && result.reason !== 'resign'
+                ? ' on Board ' + (result.board === 0 ? 'A' : 'B')
+                : ''}
+            </strong>
+            <span>{ruleLine(v.options)}</span>
+          </div>
+        </>
+      )}
+      <Moves game={g} current={current} go={go} from={analysis?.variation?.from} />
       <div className="review-controls">
         <IconButton label="Starting position" disabled={!current} onClick={() => go(0)}>
           <ChevronFirst />
@@ -585,7 +650,21 @@ export function Finished({
       </div>
       <div className="actions">
         {!reviewing && <RematchProgress v={v} />}
-        {!reviewing && v.you && (
+        {analysis && (
+          <>
+            {analysis.variation && (
+              <button className="primary" onClick={() => endAnalysis(true)}>
+                <RotateCcw />
+                Original moves
+              </button>
+            )}
+            <button className="secondary" onClick={() => endAnalysis(false)}>
+              <X />
+              Exit analysis
+            </button>
+          </>
+        )}
+        {!reviewing && v.you && (!analysis || v.rematch.length > 0) && (
           <>
             <HostClaim v={v} send={send} />
             <button
@@ -595,17 +674,27 @@ export function Finished({
               <RotateCcw />
               {voted ? 'Cancel rematch' : 'Rematch'}
             </button>
-            {v.host && (
-              <button className="secondary" onClick={() => send({ type: 'lobby', round: v.round })}>
-                Back to room
-              </button>
-            )}
           </>
         )}
-        <button className={reviewing || !v.you ? 'primary' : 'text-btn'} onClick={leave}>
-          <Plus />
-          New game
-        </button>
+        {!analysis && (
+          <>
+            <button className={reviewing || !v.you ? 'primary' : 'secondary'} onClick={analyze}>
+              <GitBranch />
+              Analyze game
+            </button>
+            <div className="finished-footer">
+              {!reviewing && v.host && (
+                <button className="text-btn" onClick={() => send({ type: 'lobby', round: v.round })}>
+                  Back to room
+                </button>
+              )}
+              <button className="text-btn" onClick={leave}>
+                <Plus />
+                New game
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </section>
   )

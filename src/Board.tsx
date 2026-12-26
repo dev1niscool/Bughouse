@@ -27,6 +27,7 @@ interface BoardProps {
   view?: View
   live: boolean
   active: boolean
+  analysis: boolean
   flipped: boolean
   prefs: Preferences
   offset: number
@@ -74,6 +75,7 @@ export function Board({
   view,
   live,
   active,
+  analysis,
   flipped,
   prefs,
   offset,
@@ -86,7 +88,8 @@ export function Board({
   const bottom: Color = (i === 0) === (view?.you ? team(view.you) === 0 : true) ? 'white' : 'black'
   const orientation = flipped ? opposite(bottom) : bottom
   const practice = !view
-  const controlled = practice ? b.turn : view.you === seatFor(players, i, bottom) ? bottom : undefined
+  const controlled =
+    practice || analysis ? b.turn : view.you === seatFor(players, i, bottom) ? bottom : undefined
   const canMove = active && !!controlled && !game.result
   const ground = useRef<HTMLDivElement>(null)
   const chess = useRef<Api | null>(null)
@@ -114,7 +117,7 @@ export function Board({
   }, [moves])
   const latest = useRef(onMove)
   latest.current = onMove
-  const premove = canMove && !practice && prefs.premoves
+  const premove = canMove && !practice && !analysis && prefs.premoves
   const ourTurn = controlled === b.turn
   const pre = premove && !ourTurn
 
@@ -409,7 +412,16 @@ export function Board({
             )
           })}
         </div>
-        <Clock game={game} color={color} live={live} i={i} offset={offset} />
+        {analysis ? (
+          <div
+            className={'analysis-turn' + (color === b.turn && !game.result ? ' current' : '')}
+            aria-label={color + (color === b.turn && !game.result ? ' to move' : '')}
+          >
+            {color}
+          </div>
+        ) : (
+          <Clock game={game} color={color} live={live} i={i} offset={offset} />
+        )}
       </div>
     )
   }
