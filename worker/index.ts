@@ -88,12 +88,17 @@ export class GameRoom extends DurableObject<Env> {
 
   // The SQLite read, mutation and persistence run without intervening awaits.
   // Both boards share this boundary, so a transfer never races a reply.
-  private publish(r: Room, changed: boolean, exclude?: WebSocket) {
+  private publish(r: Room, changed: boolean, exclude?: WebSocket, chatOnly = false) {
     const { current, online } = this.participants(exclude)
     if (changed) this.ctx.storage.kv.put('room', r)
     this.schedule(r, computersActive(r, online))
     const now = Date.now()
-    for (const [ws, p] of current) send(ws, { type: 'state', now, room: snapshot(r, p.key, online) })
+    for (const [ws, p] of current) {
+      const room = snapshot(r, p.key, online)
+      // A chat-only update is delivered only to browsers in that conversation.
+      if (chatOnly && room.messages.at(-1) !== r.messages.at(-1)) continue
+      send(ws, { type: 'state', now, room })
+    }
   }
 
   webSocketMessage(ws: WebSocket, data: string | ArrayBuffer) {
@@ -151,7 +156,7 @@ export class GameRoom extends DurableObject<Env> {
       session.guest.name = cleanName(packet.name)
       ws.serializeAttachment(session)
     }
-    this.publish(room, true)
+    this.publish(room, true, undefined, packet.type === 'chat' && !room.game?.result)
   }
 
   webSocketClose(ws: WebSocket, code: number) {

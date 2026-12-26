@@ -262,3 +262,32 @@ describe('two-player Bughouse', () => {
     expect(legacy.game?.boards).toHaveLength(1)
   })
 })
+
+describe('host handoff and message isolation', () => {
+  it('hands an empty lobby to the next person who actually takes a seat', () => {
+    const r = lobby()
+    send(r, 0, { type: 'fill' })
+    send(r, 0, { type: 'leave' })
+    expect(snapshot(r, keys[0], online).host).toBe(false)
+    expect(snapshot(r, keys[1], online).host).toBe(false)
+    expect(send(r, 1, { type: 'sit', seat: 'aw' })).toBeUndefined()
+    expect(snapshot(r, keys[1], online).host).toBe(true)
+    expect(send(r, 0, { type: 'start' })).toBeTruthy()
+    expect(send(r, 1, { type: 'start' })).toBeUndefined()
+  })
+  it('prefers connected humans over disconnected teammates and computers for host handoff', () => {
+    const r = full()
+    const here = new Set([keys[0], keys[3]])
+    send(r, 0, { type: 'leave' }, 5000, here)
+    expect(snapshot(r, keys[3], here).host).toBe(true)
+    expect(snapshot(r, keys[1], here).host).toBe(false)
+  })
+  it('keeps each team’s messages independent even when the opposing chat fills up', () => {
+    const r = started()
+    expect(send(r, 0, { type: 'chat', text: 'Need a pawn', round: 1 })).toBeUndefined()
+    for (let i = 0; i < 45; i++) send(r, 1, { type: 'chat', text: 'message ' + i, round: 1 }, 5300 + i)
+    expect(snapshot(r, keys[3], online).messages.map((m) => m.text)).toEqual(['Need a pawn'])
+    expect(snapshot(r, keys[2], online).messages).toHaveLength(40)
+    expect(snapshot(r, keys[4], online).messages).toHaveLength(0)
+  })
+})

@@ -38,7 +38,8 @@ export interface View extends Common {
   seats: Partial<Record<Seat, PublicPlayer>>
 }
 export type Command =
-  | { type: 'sit' | 'remove' | 'bot'; seat: Seat }
+  | { type: 'sit'; seat: Seat; name?: string }
+  | { type: 'remove' | 'bot'; seat: Seat }
   | { type: 'start' | 'leave' | 'fill' | 'host' }
   | { type: 'resign' | 'rematch' | 'draw' | 'lobby'; round: number }
   | { type: 'move'; board: number; ply: number; uci: string; round: number }
@@ -103,6 +104,10 @@ export function createRoom(options: Options, host: Guest, now: number): Room {
   }
 }
 
+function sameChat(r: Room, a: Seat, b: Seat) {
+  return r.options.players === 2 || team(a) === team(b)
+}
+
 function seatOf(r: Room, key: string) {
   return seatsFor(r.options.players).find((s) => r.seats[s]?.key === key && !r.seats[s]?.bot)
 }
@@ -122,7 +127,7 @@ export function snapshot(r: Room, key: string, online: Set<string>): View {
         bot: !!p.bot,
       }
   }
-  const messages = r.messages.filter((m) => you && (r.options.players === 2 || team(m.from) === team(you)))
+  const messages = r.messages.filter((m) => you && sameChat(r, m.from, you))
   const game = r.game && { ...r.game, repetitions: undefined }
   return {
     seats,
@@ -180,14 +185,19 @@ function apply(r: Room, guest: Guest, c: Command, online: Set<string>, now: numb
   if (!game) {
     if (c.type === 'sit' && seats.includes(c.seat)) {
       if (r.seats[c.seat]) return 'That seat is already taken.'
-      const name = mine ? r.seats[mine]!.name : cleanName(guest.name)
+      const name = cleanName(c.name) || (mine ? r.seats[mine]!.name : cleanName(guest.name))
+      if (!others.length) r.host = guest.key
       if (mine) delete r.seats[mine]
       r.seats[c.seat] = { key: guest.key, name: name || 'Guest' }
       return
     }
     if (c.type === 'leave' && mine) {
       delete r.seats[mine]
-      if (host) r.host = r.seats[others.find((s) => s !== mine) ?? mine]?.key ?? guest.key
+      if (host) {
+        const remaining = others.filter((s) => s !== mine)
+        const successor = remaining.find((s) => online.has(r.seats[s]!.key)) ?? remaining[0]
+        r.host = successor ? r.seats[successor]!.key : ''
+      }
       return
     }
     if (!host) return denied
@@ -258,8 +268,11 @@ function apply(r: Room, guest: Guest, c: Command, online: Set<string>, now: numb
   if (c.type === 'chat' && typeof c.text === 'string' && c.text.length <= 140) {
     const text = c.text.replace(/[\p{Cc}\p{Cf}]/gu, '').trim()
     if (!text) return 'Enter a message.'
+    // Only trim this conversation. An opponent cannot clear the other
+    // team's history by sending enough messages in their own chat.
+    const here = r.messages.filter((m) => sameChat(r, m.from, mine))
+    if (here.length >= 40) r.messages.splice(r.messages.indexOf(here[0]), 1)
     r.messages.push({ from: mine, text, at: now })
-    r.messages = r.messages.slice(-40)
     return
   }
   return denied

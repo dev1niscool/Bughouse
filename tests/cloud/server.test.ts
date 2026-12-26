@@ -137,3 +137,48 @@ it('guards a duel against outdated tabs, and accepts either generation for a sav
   const other = await connect('DUALSEAT')
   expect((await exchange(other, { ...hello(), twoBoardDuel: true })).room.options.variant).toBe('bughouse')
 })
+
+it('only sends private requests to the sender and partner, even with a spectator watching', async () => {
+  const host = await connect('TEAMCHAT')
+  await exchange(host, { ...hello(), create: defaults(4) })
+  const others: WebSocket[] = []
+  for (const seat of ['bb', 'ab', 'bw', undefined]) {
+    const player = await connect('TEAMCHAT')
+    await exchange(player, hello())
+    if (seat) await exchange(player, { type: 'sit', seat })
+    others.push(player)
+  }
+
+  // A sync response follows all earlier frames on this socket. Using it as
+  // a barrier avoids any time-based guess about when a message will arrive.
+  function drain(ws: WebSocket) {
+    return new Promise<void>((resolve) => {
+      function read(e: MessageEvent) {
+        const frame = JSON.parse(String(e.data))
+        if (frame.type === 'sync') {
+          ws.removeEventListener('message', read)
+          resolve()
+        }
+      }
+      ws.addEventListener('message', read)
+      ws.send(JSON.stringify({ type: 'sync', t: Date.now() }))
+    })
+  }
+  await drain(host)
+  const start = await exchange(host, { type: 'start' })
+  expect(start.room.game).toBeDefined()
+  await Promise.all(others.map(drain))
+  const received = others.map((ws) => {
+    const log: Reply[] = []
+    ws.addEventListener('message', (e) => {
+      const frame = JSON.parse(String(e.data))
+      if (frame.type !== 'sync') log.push(frame)
+    })
+    return log
+  })
+  const ack = await exchange(host, { type: 'chat', round: start.room.round, text: 'Need a bishop' })
+  await Promise.all(others.map(drain))
+  expect(ack.room.messages[0].text).toBe('Need a bishop')
+  expect(received.map((log) => log.length)).toEqual([1, 0, 0, 0])
+  expect(received[0][0].room.messages).toEqual(ack.room.messages)
+})

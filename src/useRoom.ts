@@ -45,6 +45,7 @@ export function useRoom(prefs: Preferences, notice: (s: string) => void) {
   const [revision, setRevision] = useState(0)
   const [attempt, setAttempt] = useState(0)
   const ws = useRef<WebSocket | null>(null)
+  const alias = useRef('Guest')
   const creating = useRef<Options | undefined>(undefined)
   const refs = useRef({ prefs, notice })
   refs.current = { prefs, notice }
@@ -74,7 +75,7 @@ export function useRoom(prefs: Preferences, notice: (s: string) => void) {
     let previous: View | undefined, retry: number | undefined
     let timeout: number | undefined
     const key = identify(code)
-    const guestName =
+    alias.current =
       'Guest ' + String(crypto.getRandomValues(new Uint32Array(1))[0] % 10000).padStart(4, '0')
     const connect = () => {
       window.clearTimeout(retry)
@@ -92,7 +93,7 @@ export function useRoom(prefs: Preferences, notice: (s: string) => void) {
             type: 'hello',
             twoBoardDuel: true,
             key,
-            name: refs.current.prefs.name || guestName,
+            name: refs.current.prefs.name || alias.current,
             create: creating.current,
           }),
         )
@@ -231,7 +232,8 @@ export function useRoom(prefs: Preferences, notice: (s: string) => void) {
       setRevision((t) => t + 1)
       return false
     }
-    ws.current.send(JSON.stringify(cmd))
+    const packet = cmd.type === 'sit' ? { ...cmd, name: refs.current.prefs.name || alias.current } : cmd
+    ws.current.send(JSON.stringify(packet))
     return true
   }, [])
 
