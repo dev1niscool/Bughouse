@@ -248,3 +248,17 @@ it('conserves all 64 pieces across alternating captures and drops in a long Bugh
   }
   expect(drops).toBeGreaterThan(5)
 })
+
+it('allows bishops and pawns on every empty square of ranks two and seven for both colors', () => {
+  for (const color of ['w', 'b'])
+    for (const capture of [false, true])
+      for (const role of ['B', 'P'])
+        for (const rank of ['2', '7'])
+          for (const file of 'abcdefgh') {
+            const g = setup({ capture, players: 4 }, '4k3/8/8/8/8/8/8/4K3[BPbp] ' + color + ' - - 0 1')
+            expect(play(g, 0, role + '@' + file + rank, 1200), role + '@' + file + rank + ' ' + color).toBe(
+              true,
+            )
+            expect(pocket(g).size()).toBe(3)
+          }
+})

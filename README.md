@@ -5,7 +5,7 @@
 Play with an invite link. No account, payment or installation is needed.
 
 1. Choose **Bughouse** or **Crazyhouse**, time control and victory rules. Choose **Create room**.
-2. Click **Invite** and send the link to your friends. They can also enter the eight-character code under **Join room**.
+2. Click **Invite** to copy the room link. Friends can use the link or enter the eight-character code under **Join room**. Choose your name from the guest menu.
 3. Choose seats. The host can switch seats, edit settings or **Fill with computers**. Choose **Start game** when everyone is connected.
 
 | Who's playing | Setup |
@@ -13,7 +13,8 @@ Play with an invite link. No account, payment or installation is needed.
 | Four people | White A and Black B play together against Black A and White B. |
 | Three people | The solo seat controls White A and Black B. The other two players are partners. |
 | Two friends on a team | Choose four-player Bughouse. Sit at White A and Black B, then fill both opposing seats with computers. |
-| Two friends head-to-head | Choose Crazyhouse, or take White A and Black A in Bughouse and fill board B with computers. |
+| Two friends on both boards | Choose **Bughouse → 2 players**. Play White A and Black B against Black A and White B. Captures move to your own other board. |
+| Two friends on one board | Choose **Crazyhouse**. For Bughouse with one computer partner each, choose four players and take opposite seats on board A. |
 | One player | Fill all open seats with computers or practice on the starting page. |
 
 ## Rules
@@ -24,17 +25,26 @@ Bughouse starts with **Checkmate** and **Capture the king** both enabled. They a
 
 Both White clocks start together. A setting of 3 + 2 gives each seat three minutes and adds two seconds per move. Simultaneous first flags for opposing teams, stalemate and unanimous human agreement are draws. Crazyhouse also draws on threefold repetition. See **How to play** in the app for details.
 
+## During play
+
+- The **Need** buttons below the boards send a private request to your human partner. In two-player games, chat goes to your opponent. Spectators see the boards and player names but cannot read chat.
+- Queue a move or a drop from your pocket while your opponent thinks. Right-click or press Escape to cancel. Premoves, legal hints, automatic promotion, sound, theme and coordinates are in **Settings**.
+- On a phone, switch boards using **Board A** and **Board B**. A dot shows whose clock is running on the other board. The arrows above either practice board expand it.
+- If you lose the page, return to the start screen and select **Rejoin game**. This shortcut remembers your latest active seat in the same browser. You can also reopen the room link.
+- Rematches begin when all human players have accepted and reconnected. A human move withdraws an outstanding draw offer. Computers keep playing during draw discussions. Timed matches continue through disconnections. Untimed computers wait when no seated players are online.
+- Use the arrow keys or the move list to review a finished game. A single timeline preserves the order of moves and piece transfers on both boards.
+
 ## Privacy and hosting
 
-The invite gives access to the room, including spectator access. Only teammates see Bughouse team chat. Keep the link private. A random seat key stays in the browser. Reopen the link **in the same browser profile** to reconnect. The clocks continue during disconnects. Separate people need separate devices or browser profiles.
+The invite gives access to the room, including spectator access. Keep the link private. The browser sends a separate random seat key over an encrypted connection to the room server. The key is excluded from the invite and other players’ game data. Reopen the link **in the same browser profile** to reconnect. The clocks continue during disconnects. Separate people need separate devices or browser profiles.
 
-Cloudflare stores room state, guest names, seat keys and recent chat for up to 24 hours after the last room activity. The browser can store preferences and up to 30 completed games without chat. Clearing site data removes that device's history and seat keys.
+Cloudflare stores room state, guest names, seat keys and recent chat for up to 24 hours after the last room activity. The browser can store preferences, seat keys, a recent room shortcut and up to 30 completed games without chat. Clearing site data removes that device's history and seat keys.
 
 GitHub Pages serves the static site. A Cloudflare Worker and a SQLite-backed Durable Object per room validate moves, transfer pieces, support reconnects and enforce deadlines. Both services support free usage within [GitHub Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) and [Cloudflare quotas](https://developers.cloudflare.com/durable-objects/platform/pricing/). No subscription or API key is needed to play.
 
 ## Development
 
-Use Node.js 24 or later. Install with `npm ci --ignore-scripts`. Run `npm test` for game rules, room logic and Worker integration, then `npm run build` for type checks and the static site. Run `npm run e2e` for Chromium multiplayer tests. If Chromium is unavailable, install the test browser with `npx playwright install chromium`.
+Use Node.js 24 or later. Install with `npm ci --ignore-scripts`. Run `npm test` for game rules, room logic and Worker integration, then `npm run build` for type checks and the static site. Run `npm run e2e` for Chromium multiplayer tests. If Chromium is unavailable, install the test browser with `npx playwright install chromium`. To test other engines, install them using `npx playwright install firefox webkit`, then use `TEST_BROWSER=firefox npm run e2e` or `TEST_BROWSER=webkit npm run e2e`. The default suite runs against a local room server. Set `TEST_URL` to a complete deployed site URL ending in a slash for a live check.
 
 For an isolated local game, run these in separate terminals.
 

@@ -197,9 +197,14 @@ test('Crazyhouse ends on checkmate, saves the game and plays back the line', asy
 
 test('mobile can reach partner board, play with touch and start with computers', async ({
   browser,
+  browserName,
   baseURL,
 }) => {
-  const p = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  const p = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    isMobile: browserName !== 'firefox',
+    hasTouch: true,
+  })
   await p.goto(baseURL!)
   expect(await p.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
   await btn(p, '3 players').click()
@@ -289,12 +294,22 @@ test('a public guest name does not reuse any part of the seat identifier', async
 test('two friends vs computers can share a live invite, play on different boards, and rematch', async ({
   page: p,
   browser,
+  browserName,
 }) => {
   await p.goto('./')
-  await p.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  if (browserName === 'chromium') await p.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   await lobby(p)
   await btn(p, 'Copy invite link').click()
-  await expect.poll(() => p.evaluate(() => navigator.clipboard.readText())).toBe(p.url())
+  if (browserName === 'chromium')
+    await expect.poll(() => p.evaluate(() => navigator.clipboard.readText())).toBe(p.url())
+  else {
+    const fallback = p.getByLabel('Copy this invite')
+    await expect(fallback.or(p.getByText('Invite link copied'))).toBeVisible()
+    if (await fallback.isVisible()) {
+      await expect(fallback).toHaveValue(p.url())
+      await btn(p, 'Close').click()
+    }
+  }
   const friend = await guest(browser, p, 'Black B')
   await btn(p, 'Fill with computers').click()
   await start(p)
@@ -393,9 +408,14 @@ test('a spectator cannot accidentally replace a saved player seat', async ({ pag
 
 test('mobile practice expands either board, shows a playable pocket, and keeps positions when collapsed', async ({
   browser,
+  browserName,
   baseURL,
 }) => {
-  const p = await browser.newPage({ viewport: { width: 350, height: 760 }, isMobile: true, hasTouch: true })
+  const p = await browser.newPage({
+    viewport: { width: 350, height: 760 },
+    isMobile: browserName !== 'firefox',
+    hasTouch: true,
+  })
   await p.goto(baseURL!)
   await expect(btn(p, 'Expand board A')).toBeVisible({ timeout: 1500 })
   await btn(p, 'Expand board A').tap()
@@ -409,7 +429,8 @@ test('mobile practice expands either board, shows a playable pocket, and keeps p
   expect(box?.width).toBeGreaterThanOrEqual(32)
   expect(box?.height).toBeGreaterThanOrEqual(32)
   await pawn.tap()
-  await square(p, 'e5', 1, true)
+  await square(p, 'd2', 1, true)
+  await expectDroppedPiece(p, 1, 'black pawn', 'd2')
   await expect(board(p, 1)).toHaveAttribute('data-ply', '2')
   await btn(p, 'Show both boards').tap()
   await expect(board(p)).toBeVisible()
@@ -488,4 +509,162 @@ test('two-player Bughouse lets both friends play and transfer on both boards wit
   await btn(p, 'Final position').click()
   await expect(board(p, 1)).toHaveAttribute('data-ply', '3')
   await friend.context().close()
+})
+
+test('a guest can set their name after opening the invite, before taking a seat', async ({
+  page: p,
+  browser,
+}) => {
+  await p.goto('./')
+  await lobby(p)
+  const guestPage = await browser.newPage()
+  await guestPage.goto(p.url())
+  await expect(btn(guestPage, 'Join as Black A')).toBeVisible()
+  await btn(guestPage, 'Edit guest name').click()
+  await guestPage.getByLabel('Display name').fill('Nora')
+  await btn(guestPage, 'Save').click()
+  await btn(guestPage, 'Join as Black A').click()
+  await expect(p.locator('[data-seat="Black A"]')).toContainText('Nora', { timeout: 2000 })
+  await guestPage.reload()
+  await expect(guestPage.locator('[data-seat="Black A"]')).toContainText('Nora')
+  await guestPage.close()
+})
+
+test('a disconnected player flags on server time and reconnects to the same result', async ({
+  page: p,
+  browser,
+}) => {
+  test.setTimeout(65000)
+  await p.goto('./')
+  await btn(p, 'Crazyhouse').click()
+  await btn(p, 'Custom').click()
+  await p.getByLabel('Minutes per side').fill('0.25')
+  await btn(p, 'Apply').click()
+  await expect(board(p).getByText('00:15')).toHaveCount(2)
+  await lobby(p)
+  const b = await guest(browser, p, 'Black')
+  const url = b.url()
+  await start(p)
+  await move(p, 'e2', 'e4')
+  await expect(board(b)).toHaveAttribute('data-ply', '1')
+  await b.goto('about:blank')
+  await expect(p.getByText(/disconnected/i)).toBeVisible()
+  await expect(p.getByRole('heading', { name: 'You won' })).toBeVisible({ timeout: 26000 })
+  await expect(p.getByText(/By time/)).toBeVisible()
+  await b.goto(url)
+  await expect(b.getByRole('heading', { name: 'You lost' })).toBeVisible()
+  await expect(b.getByText(/By time/)).toBeVisible()
+  await b.context().close()
+})
+
+const captures = ['e2e4', 'd7d5', 'e4d5', 'd8d5', 'f1b5', 'c8d7', 'b5d7', 'b8d7']
+const openRanks = ['e2e4', 'd7d5', 'c2c4', 'f7f5']
+const drops = [
+  ['white pawn', 'd7'],
+  ['black bishop', 'e2'],
+  ['white bishop', 'f7'],
+  ['black pawn', 'c2'],
+]
+
+async function expectDroppedPiece(p: Page, i: number, role: string, dest: string) {
+  const b = board(p, i)
+  const target = await point(p, dest, i)
+  // Chessground retains hidden highlights for reuse after ordinary moves.
+  const last = b.locator('square.last-move:visible')
+  await expect(last).toHaveCount(1)
+  const actual = await last.boundingBox()
+  expect(Math.abs(actual!.x + actual!.width / 2 - target.x)).toBeLessThan(2)
+  expect(Math.abs(actual!.y + actual!.height / 2 - target.y)).toBeLessThan(2)
+  await expect
+    .poll(() =>
+      b.locator('cg-board piece.' + role.replace(' ', '.')).evaluateAll(
+        (pieces, center) =>
+          pieces.some((piece) => {
+            const rect = piece.getBoundingClientRect()
+            return (
+              Math.abs(rect.x + rect.width / 2 - center.x) < 2 &&
+              Math.abs(rect.y + rect.height / 2 - center.y) < 2
+            )
+          }),
+        target,
+      ),
+    )
+    .toBe(true)
+}
+
+// A toolbar or player status can move the board without resizing it.
+async function dropAfterShift(
+  p: Page,
+  i: number,
+  role: string,
+  dest: string,
+  shift: number,
+  drag: boolean,
+) {
+  const b = board(p, i)
+  const ply = Number(await b.getAttribute('data-ply'))
+  const reserve = b.getByRole('button', { name: 'Drop ' + role })
+  await expect(reserve).toBeEnabled()
+  if (drag) {
+    await reserve.hover()
+    await p.mouse.down()
+  } else await reserve.click()
+  await b.evaluate((a, dy) => {
+    a.style.transform = 'translateY(' + dy + 'px)'
+  }, shift)
+  const target = await point(p, dest, i)
+  await p.mouse.move(target.x, target.y, { steps: drag ? 10 : 1 })
+  await expect(b.locator('.drop-target:not(.blocked)')).toHaveAttribute('data-square', dest)
+  if (drag) await p.mouse.up()
+  else await p.mouse.click(target.x, target.y)
+  await expect(b).toHaveAttribute('data-ply', String(ply + 1))
+  await expectDroppedPiece(p, i, role, dest)
+}
+
+test('pawns and bishops land on the exact second and seventh rank squares after layout shifts', async ({
+  page: p,
+}) => {
+  await p.goto('./')
+  for (const m of captures) await move(p, m.slice(0, 2), m.slice(2))
+  for (const m of openRanks) await move(p, m.slice(0, 2), m.slice(2), 1)
+  for (const [n, [role, dest]] of drops.entries()) {
+    if (n === 2) await btn(p, 'Flip boards').click()
+    await dropAfterShift(p, 1, role, dest, [43, -13, 44, -12][n], n === 1 || n === 2)
+  }
+})
+
+test('online opponents see each pawn and bishop drop on the same square', async ({ page: p, browser }) => {
+  await p.goto('./')
+  await btn(p, '2 players').click()
+  await lobby(p)
+  const opponent = await guest(browser, p, 'Black A + White B')
+  await start(p)
+  await expect(board(opponent, 1)).toHaveAttribute('data-active', 'true')
+  for (const [i, list] of [captures, openRanks].entries()) {
+    for (const [n, m] of list.entries()) {
+      const who = n % 2 === i ? p : opponent
+      await expect(board(who, i)).toHaveAttribute('data-ply', String(n))
+      await move(who, m.slice(0, 2), m.slice(2), i)
+    }
+  }
+  for (const [n, [role, dest]] of drops.entries()) {
+    const [who, other] = n % 2 ? [p, opponent] : [opponent, p]
+    await expect(board(who, 1)).toHaveAttribute('data-ply', String(4 + n))
+    await dropAfterShift(who, 1, role, dest, n < 2 ? 41 : -8, n === 0 || n === 3)
+    await expect(board(other, 1)).toHaveAttribute('data-ply', String(5 + n))
+    await expectDroppedPiece(other, 1, role, dest)
+  }
+  await btn(p, 'Resign').click()
+  await btn(p, 'Confirm resignation').click()
+  await opponent.context().close()
+})
+
+test('Crazyhouse supports second and seventh rank pocket drops in standard check mode', async ({
+  page: p,
+}) => {
+  await p.goto('./')
+  await btn(p, 'Crazyhouse').click()
+  for (const m of [...captures, 'a2a3', 'd7f6']) await move(p, m.slice(0, 2), m.slice(2))
+  await dropAfterShift(p, 0, 'white bishop', 'e2', 54, true)
+  await dropAfterShift(p, 0, 'black pawn', 'd7', -4, false)
 })

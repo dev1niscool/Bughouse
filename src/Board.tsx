@@ -1,9 +1,18 @@
 import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { Chessground } from '@lichess-org/chessground'
 import type { Api } from '@lichess-org/chessground/api'
 import type { Dests, Key, MoveMetadata } from '@lichess-org/chessground/types'
 import { isDrop, type Color, type Role } from 'chessops/types'
-import { makeSquare, makeUci, opposite, roleToChar, squareFile, squareRank } from 'chessops/util'
+import {
+  makeSquare,
+  makeUci,
+  opposite,
+  parseSquare,
+  roleToChar,
+  squareFile,
+  squareRank,
+} from 'chessops/util'
 import { Bot, UserRound, UsersRound } from 'lucide-react'
 import { timeLeft, type Game } from './game/match'
 import { legalMoves, pocketRoles, promotions, readPosition } from './game/rules'
@@ -80,6 +89,7 @@ export function Board({
   const chess = useRef<Api | null>(null)
   const [promote, setPromote] = useState<string>()
   const [drop, setDrop] = useState<Role>()
+  const [target, setTarget] = useState<Key>()
   const [predrop, setPredrop] = useState<string>()
   const [ghost, setGhost] = useState<{ x: number; y: number; role: Role; color: Color; size: number }>()
   const dragging = useRef<{ x: number; y: number; role: Role; color: Color; dragged: boolean } | null>(null)
@@ -123,6 +133,7 @@ export function Board({
 
   useLayoutEffect(() => {
     setDrop(undefined)
+    setTarget(undefined)
     setPromote(undefined)
   }, [b.ply, capture, game.options.checkmate])
 
@@ -130,6 +141,8 @@ export function Board({
     const api = chess.current!
     if (!canMove) {
       api.cancelMove()
+      dragging.current = null
+      setGhost(undefined)
       setDrop(undefined)
       setPromote(undefined)
       setPredrop(undefined)
@@ -202,6 +215,8 @@ export function Board({
     chess.current?.cancelMove()
     chess.current?.set({ fen: b.fen, turnColor: b.turn, movable: { dests } })
     setPromote(undefined)
+    dragging.current = null
+    setTarget(undefined)
     setDrop(undefined)
     setGhost(undefined)
     setPredrop(undefined)
@@ -216,10 +231,20 @@ export function Board({
   function choose(role: Role) {
     chess.current?.cancelMove()
     setPredrop(undefined)
+    setTarget(undefined)
     setDrop((current) => (current === role ? undefined : role))
   }
-  function dropAt(role: Role, x: number, y: number) {
-    const square = chess.current?.getKeyAtDomPos([x, y])
+  // Chessground caches its bounds until a resize or scroll. A pocket row,
+  // status or toolbar can shift the whole board without either event.
+  function refreshBounds() {
+    chess.current?.state.dom.bounds.clear()
+  }
+  function squareAt(x: number, y: number) {
+    refreshBounds()
+    return chess.current?.getKeyAtDomPos([x, y])
+  }
+  function dropAt(role: Role, square: Key | undefined) {
+    setTarget(undefined)
     setDrop(undefined)
     if (!square || !canMove) return
     const uci = roleToChar(role).toUpperCase() + '@' + square
@@ -238,7 +263,8 @@ export function Board({
       setDrop(d.role)
       setPredrop(undefined)
     }
-    if (d.dragged)
+    if (d.dragged) {
+      setTarget(squareAt(e.clientX, e.clientY))
       setGhost({
         x: e.clientX,
         y: e.clientY,
@@ -246,11 +272,13 @@ export function Board({
         color: d.color,
         size: (ground.current?.offsetWidth ?? 400) / 8,
       })
+    }
   }
   function finish(e: PointerEvent<HTMLButtonElement>) {
     const d = dragging.current
     if (!d) return
-    if (d.dragged) dropAt(d.role, e.clientX, e.clientY)
+    const square = squareAt(e.clientX, e.clientY)
+    if (d.dragged || square) dropAt(d.role, square)
     else choose(d.role)
     dragging.current = null
     setGhost(undefined)
@@ -302,6 +330,7 @@ export function Board({
                 onPointerCancel={() => {
                   dragging.current = null
                   setGhost(undefined)
+                  setTarget(undefined)
                   setDrop(undefined)
                 }}
               >
@@ -316,6 +345,12 @@ export function Board({
     )
   }
   const queued = predrop?.slice(2)
+  const highlighted =
+    target &&
+    drop &&
+    (pre
+      ? drop !== 'pawn' || !/[18]$/.test(target)
+      : moves.some((m) => isDrop(m) && m.role === drop && makeSquare(m.to) === target))
   return (
     <article
       className="board-card"
@@ -328,6 +363,8 @@ export function Board({
       {bar(opposite(orientation))}
       <div
         className="board-surface"
+        onPointerDownCapture={refreshBounds}
+        onPointerUpCapture={refreshBounds}
         onContextMenu={(e) => {
           e.preventDefault()
           if (drop || predrop || promote) cancel()
@@ -357,12 +394,21 @@ export function Board({
         {drop && (
           <div
             className="drop-layer"
+            onPointerMove={(e) => setTarget(squareAt(e.clientX, e.clientY))}
+            onPointerLeave={() => setTarget(undefined)}
             onPointerDown={(e) => {
               e.preventDefault()
-              if (e.button === 0) dropAt(drop, e.clientX, e.clientY)
+              if (e.button === 0) dropAt(drop, squareAt(e.clientX, e.clientY))
               else cancel()
             }}
           >
+            {target && (
+              <span
+                className={'drop-target' + (highlighted ? '' : ' blocked')}
+                data-square={target}
+                style={locationOnBoard(parseSquare(target)!, orientation)}
+              />
+            )}
             {prefs.hints &&
               !pre &&
               moves.map((m) =>
@@ -392,14 +438,16 @@ export function Board({
         )}
       </div>
       {bar(orientation)}
-      {ghost && (
-        <div
-          className="drop-ghost"
-          style={{ top: ghost.y, left: ghost.x, width: ghost.size, height: ghost.size }}
-        >
-          <Piece role={ghost.role} color={ghost.color} />
-        </div>
-      )}
+      {ghost &&
+        createPortal(
+          <div
+            className="drop-ghost"
+            style={{ top: ghost.y, left: ghost.x, width: ghost.size, height: ghost.size }}
+          >
+            <Piece role={ghost.role} color={ghost.color} />
+          </div>,
+          document.body,
+        )}
     </article>
   )
 }

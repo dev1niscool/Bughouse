@@ -34,9 +34,13 @@ export function Rules({ close }: { close: () => void }) {
           opposing team. A win on either board wins the whole match.
         </p>
         <p>
-          Capture a piece to send it to your partner’s pocket. Ask your partner for pieces in team chat. In
-          a <strong>three-player game</strong>, one person plays White A and Black B, passing pieces between
-          their own boards.
+          A captured piece goes to your partner’s pocket. Use the <strong>Need</strong> buttons or team chat
+          to ask your partner for a piece.
+        </p>
+        <p>
+          With <strong>three players</strong>, one person plays White A and Black B against a pair. With{' '}
+          <strong>two players</strong>, each of you controls a team and sends captures to your own other
+          board. Two-player chat goes to your opponent.
         </p>
         <h3>Crazyhouse</h3>
         <p>
@@ -45,13 +49,14 @@ export function Rules({ close }: { close: () => void }) {
         </p>
         <h3>Moves and drops</h3>
         <p>
-          Drag a piece or tap it and then its destination. Instead of moving, you can put a pocket piece on
-          any legal empty square. A drop can check, block or mate.
+          Drag a piece or tap it and then its destination. You can also drop a piece from your pocket onto
+          an empty square. When you drag, the highlighted square shows where you’ll drop it. Red means you
+          can’t drop there. A drop uses your turn and can check, block or mate.
         </p>
         <p>
-          Pawns can’t drop on the first or eighth rank. A captured promoted piece becomes a pawn. A dropped
-          pawn can move two squares from its starting rank. Castling always needs a safe path and the
-          original unmoved king and rook.
+          You can drop pawns on ranks 2 through 7. A captured promoted piece becomes a pawn. A dropped pawn
+          can move two squares from its starting rank. Castling always needs a safe path and the original
+          unmoved king and rook.
         </p>
         <h3>Win conditions</h3>
         <p>
@@ -69,8 +74,9 @@ export function Rules({ close }: { close: () => void }) {
         <h3>Time and draws</h3>
         <p>
           3 + 2 means three minutes per player plus two seconds after each move. Both White clocks start
-          together. A flag or resignation loses the match, even if a player disconnects. Reopen the room in
-          the same browser to rejoin.
+          together. A flag or resignation loses the match, even if a player disconnects. Choose{' '}
+          <strong>Rejoin game</strong>
+          in the same browser or reopen the room link.
         </p>
         <p>
           Stalemate, simultaneous first flags for opposing teams, or agreement by all human players draws
@@ -79,7 +85,8 @@ export function Rules({ close }: { close: () => void }) {
         <h3>Practice</h3>
         <p>
           On the Play page, move for either side without a clock. Undo reverses the latest move on either
-          board. Online rooms always start from the normal starting position.
+          board. On a phone, expand either board with the arrows and switch using the board tabs. Online
+          games always start from the normal starting position.
         </p>
         <p className="reference-links">
           <a href="https://lichess.org/variant/crazyhouse" target="_blank" rel="noreferrer">

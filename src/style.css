@@ -597,6 +597,19 @@ cg-board {
   position: absolute;
   display: block;
 }
+.drop-target {
+  position: absolute;
+  width: 12.5%;
+  height: 12.5%;
+  z-index: 2;
+  pointer-events: none;
+  background: #70ad4859;
+  box-shadow: inset 0 0 0 3px #244514b5;
+}
+.drop-target.blocked {
+  background: #99352438;
+  box-shadow: inset 0 0 0 3px #892d1eaf;
+}
 .promoted,
 .queued {
   pointer-events: none;

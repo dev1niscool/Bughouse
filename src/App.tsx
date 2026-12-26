@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   ArrowLeftRight,
   CircleAlert,
@@ -106,8 +106,11 @@ export function App() {
   function expandBoard(i: number) {
     showBoard(i)
     setExpanded(true)
-    requestAnimationFrame(() => arena.current?.scrollIntoView({ block: 'center' }))
   }
+  useLayoutEffect(() => {
+    if (expanded && matchMedia('(max-width:700px)').matches)
+      arena.current?.scrollIntoView({ block: 'center', behavior: 'instant' })
+  }, [expanded, mobile])
   const [joining, join] = useState(false)
   const [toast, setToast] = useState('')
   const wait = useRef<number | undefined>(undefined)
