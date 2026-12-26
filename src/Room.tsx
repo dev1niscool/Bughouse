@@ -312,7 +312,7 @@ function Chat({ v, send }: Pick<RoomProps, 'v' | 'send'>) {
       {!crazy && (
         <div className="quick">
           {['Sit', 'Go', 'Trade', 'Need ♞'].map((t) => (
-            <button onClick={() => send({ type: 'chat', text: t })} key={t}>
+            <button onClick={() => send({ type: 'chat', round: v.round, text: t })} key={t}>
               {t}
             </button>
           ))}
@@ -321,7 +321,7 @@ function Chat({ v, send }: Pick<RoomProps, 'v' | 'send'>) {
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          if (text.trim() && send({ type: 'chat', text })) set('')
+          if (text.trim() && send({ type: 'chat', round: v.round, text })) set('')
         }}
       >
         <input
@@ -377,7 +377,7 @@ export function Playing({ v, send, leave }: RoomProps) {
               </p>
             )}
             <div className="match-actions">
-              <button className="secondary" onClick={() => send({ type: 'draw' })}>
+              <button className="secondary" onClick={() => send({ type: 'draw', round: v.round })}>
                 <Handshake />
                 {draw ? 'Cancel offer' : v.draw.length ? 'Accept draw' : 'Offer draw'}
               </button>
@@ -401,7 +401,7 @@ export function Playing({ v, send, leave }: RoomProps) {
           <button
             className="primary danger wide"
             onClick={() => {
-              send({ type: 'resign' })
+              send({ type: 'resign', round: v.round })
               setConfirm(false)
             }}
           >
@@ -474,13 +474,16 @@ export function Finished({
         {!reviewing && v.you && (
           <>
             <HostClaim v={v} send={send} />
-            <button className={voted ? 'secondary' : 'primary'} onClick={() => send({ type: 'rematch' })}>
+            <button
+              className={voted ? 'secondary' : 'primary'}
+              onClick={() => send({ type: 'rematch', round: v.round })}
+            >
               <RotateCcw />
               {voted ? 'Cancel rematch' : 'Rematch'}
             </button>
             {v.rematch.length > 0 && <p className="detail">Waiting for all players to accept.</p>}
             {v.host && (
-              <button className="secondary" onClick={() => send({ type: 'lobby' })}>
+              <button className="secondary" onClick={() => send({ type: 'lobby', round: v.round })}>
                 Back to room
               </button>
             )}

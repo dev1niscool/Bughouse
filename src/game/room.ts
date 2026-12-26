@@ -37,9 +37,10 @@ export interface View extends Common {
 }
 export type Command =
   | { type: 'sit' | 'remove' | 'bot'; seat: Seat }
-  | { type: 'start' | 'leave' | 'fill' | 'resign' | 'rematch' | 'draw' | 'host' | 'lobby' }
+  | { type: 'start' | 'leave' | 'fill' | 'host' }
+  | { type: 'resign' | 'rematch' | 'draw' | 'lobby'; round: number }
   | { type: 'move'; board: number; ply: number; uci: string; round: number }
-  | { type: 'chat'; text: string }
+  | { type: 'chat'; text: string; round: number }
   | { type: 'settings'; options: Options }
   | { type: 'rename'; name: string }
 
@@ -200,7 +201,7 @@ function apply(r: Room, guest: Guest, c: Command, online: Set<string>, now: numb
     }
     return denied
   }
-  if (!mine) return denied
+  if (!mine || !('round' in c) || c.round !== r.round) return denied
   if (game.result) {
     if (c.type === 'lobby' && host) {
       reset(r)
@@ -218,7 +219,6 @@ function apply(r: Room, guest: Guest, c: Command, online: Set<string>, now: numb
     if (
       !Number.isInteger(c.board) ||
       !b ||
-      c.round !== r.round ||
       b.ply !== c.ply ||
       seatFor(r.options.players, c.board, b.turn) !== mine
     )
