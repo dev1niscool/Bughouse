@@ -771,10 +771,29 @@ cg-board {
 }
 .workspace > .panel {
   align-self: center;
-  min-height: clamp(575px, calc(var(--sz) + 169px), 692px);
+  --panel-height: clamp(575px, calc(var(--sz) + 169px), 692px);
+  min-height: var(--panel-height);
 }
 .solo > .panel {
-  min-height: clamp(580px, calc(var(--sz) + 65px), 660px);
+  --panel-height: clamp(580px, calc(var(--sz) + 65px), 660px);
+}
+/* The arena and sidebar share a centered grid row. Growing the row
+   would move the boards under the pointer halfway through a game. */
+@media (min-width: 965px) {
+  .workspace > .panel:is(.playing, .finished) {
+    height: var(--panel-height);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .playing:has(.offline-alert, .actions .detail) .messages {
+    height: 48px;
+  }
+}
+.workspace:not(.home) .board-tools {
+  min-height: 34px;
+}
+.workspace > .panel {
+  overflow-anchor: none;
 }
 .panel h2 {
   display: flex;
@@ -1299,7 +1318,8 @@ cg-board {
   background: var(--well);
   overflow: hidden;
   border-radius: 7px;
-  flex: 1;
+  min-height: 96px;
+  flex: 1 1 0px;
   display: flex;
   flex-direction: column;
 }
@@ -1320,6 +1340,7 @@ cg-board {
   font-size: 13px;
   font-weight: 650;
   color: var(--muted);
+  flex: none;
   height: 34px;
   align-items: center;
 }
@@ -1356,9 +1377,12 @@ cg-board {
 }
 .moves {
   position: relative;
-  min-height: 110px;
-  flex: 1;
+  /* Rows scroll inside this box and never set its intrinsic height. */
+  min-height: 0;
+  flex: 1 1 0px;
+  contain: size;
   overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--surface-hover) transparent;
   height: 0;
@@ -1855,10 +1879,10 @@ input:disabled {
     padding-block: 20px 24px;
   }
   .workspace > .panel {
-    min-height: clamp(552px, calc(var(--sz) + 143px), 650px);
+    --panel-height: clamp(552px, calc(var(--sz) + 143px), 650px);
   }
   .workspace.solo > .panel {
-    min-height: clamp(552px, calc(var(--sz) + 90px), 615px);
+    --panel-height: clamp(552px, calc(var(--sz) + 90px), 615px);
   }
   .panel {
     padding-block: 19px;
@@ -1965,7 +1989,8 @@ input:disabled {
     min-height: 500px;
   }
   .notation {
-    min-height: 150px;
+    min-height: 165px;
+    flex: 1 0 165px;
   }
   .workspace.waiting > .panel,
   .workspace > .lost {
@@ -2078,7 +2103,7 @@ input:disabled {
   }
   .mobile-tabs button {
     flex: 1;
-    min-height: 38px;
+    height: 38px;
     color: var(--muted);
     background: var(--surface);
     font-size: 14px;
@@ -2132,16 +2157,22 @@ input:disabled {
     row-gap: 3px;
     padding: 6px 0;
   }
+  /* Keep one fixed pocket row for both colors, even when empty. */
   .home:not(.solo, .expanded) .pocket {
     order: 3;
-    min-width: 100%;
+    width: 100%;
+    height: 26px;
+    padding: 0;
+    gap: 1px;
     justify-content: center;
   }
-  .home:not(.solo, .expanded) .pocket:not(:has(.has)) {
-    display: none;
+  .home:not(.solo, .expanded) .pocket .reserve {
+    display: inline-flex;
+    width: min(18cqi, 26px);
+    height: 26px;
   }
-  .home:not(.solo, .expanded) .pocket .reserve.has {
-    width: 26px;
+  .workspace:not(.home) .board-tools {
+    min-height: 38px;
   }
   .board-tools .practice-label {
     font-size: 12px;

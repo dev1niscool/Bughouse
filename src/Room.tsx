@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   Bot,
   Check,
@@ -299,14 +299,30 @@ function Moves({
   const moves = game.moves.map((m, i) => ({ ...m, num: i + 1 }))
   const lines = game.boards.map((_, i) => moves.filter((m) => m.board === i))
   const rows = Math.ceil(Math.max(...lines.map((l) => l.length)) / 2)
-  useEffect(() => {
+  const reviewing = !!go
+  useLayoutEffect(() => {
     const el = active.current,
       parent = list.current
     if (!parent) return
-    if (!go) parent.scrollTop = parent.scrollHeight
-    else if (el) parent.scrollTop = el.offsetTop - parent.clientHeight / 2
-    else parent.scrollTop = 0
-  }, [selected, game.moves.length])
+    // The two boards can be many moves apart. Only scroll the notation,
+    // never a scrollable ancestor (especially the page itself).
+    const reveal = () => {
+      if (!el) {
+        parent.scrollTop = 0
+        return
+      }
+      const top = el.offsetTop,
+        bottom = top + el.offsetHeight
+      if (reviewing) parent.scrollTop = top - (parent.clientHeight - el.offsetHeight) / 2
+      else if (top < parent.scrollTop) parent.scrollTop = top
+      else if (bottom > parent.scrollTop + parent.clientHeight)
+        parent.scrollTop = bottom - parent.clientHeight
+    }
+    reveal()
+    const observer = new ResizeObserver(reveal)
+    observer.observe(parent)
+    return () => observer.disconnect()
+  }, [selected, game.moves.length, reviewing])
   return (
     <div className={'notation' + (lines.length === 1 ? ' single' : '')}>
       <div className="notation-heading">

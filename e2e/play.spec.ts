@@ -1010,3 +1010,106 @@ test('a browser that cannot save history can still analyze until the tab closes'
   await expect(board(p)).toHaveAttribute('data-ply', '1')
   await b.context().close()
 })
+
+async function boardRects(p: Page) {
+  return p.evaluate(async () => {
+    await document.fonts.ready
+    return Array.from(document.querySelectorAll('cg-board'), (board) => {
+      const { x, y, width, height } = board.getBoundingClientRect()
+      return [x, y, width, height]
+    })
+  })
+}
+
+test('the boards stay put as notation fills, pockets change and draw offers appear', async ({
+  page: p,
+  browser,
+}) => {
+  test.setTimeout(90000)
+  await p.setViewportSize({ width: 1280, height: 720 })
+  await p.goto('./')
+  await btn(p, '2 players').click()
+  await lobby(p)
+  const b = await guest(browser, p, 'Black A + White B')
+  await start(p)
+  await expect(board(b)).toHaveAttribute('data-active', 'true')
+  const aRects = await boardRects(p),
+    bRects = await boardRects(b)
+  const line = [
+    ...captures,
+    'b1c3',
+    'd5c6',
+    'g1f3',
+    'g8f6',
+    'd2d4',
+    'e7e6',
+    'c1e3',
+    'f8b4',
+    'd1d2',
+    'b4c3',
+    'b2c3',
+    'e8g8',
+    'e1g1',
+    'f6e4',
+    'd2d3',
+    'e4f6',
+    'f3e5',
+    'c6e4',
+    'e5d7',
+    'f6d7',
+    'd3e4',
+    'f7f5',
+  ]
+  for (const [i, m] of line.entries()) {
+    const who = i % 2 ? b : p
+    await expect(board(who)).toHaveAttribute('data-ply', String(i))
+    await move(who, m.slice(0, 2), m.slice(2))
+    await expect(board(i % 2 ? p : b)).toHaveAttribute('data-ply', String(i + 1))
+    expect(await boardRects(p), 'Host after ' + m).toEqual(aRects)
+    expect(await boardRects(b), 'Guest after ' + m).toEqual(bRects)
+  }
+  await expect
+    .poll(() =>
+      p
+        .locator('.moves')
+        .evaluate((el) => el.scrollTop > 0 && el.scrollHeight - el.clientHeight - el.scrollTop < 2),
+    )
+    .toBe(true)
+  // A may be many moves ahead. The latest move on B must stay visible
+  // without scrolling the document or displacing the playing surfaces.
+  await move(b, 'd2', 'd4', 1)
+  await expect(p.locator('.moves .chosen')).toHaveText('d4')
+  await expect(p.locator('.moves .chosen')).toBeInViewport({ ratio: 0.95, timeout: 1800 })
+  expect(await boardRects(p)).toEqual(aRects)
+  await board(p, 1).getByRole('button', { name: 'Drop black pawn' }).click()
+  await square(p, 'd2', 1)
+  await expect(board(p, 1)).toHaveAttribute('data-ply', '2')
+  expect(await boardRects(p)).toEqual(aRects)
+  await btn(p, 'Offer draw').click()
+  await expect(btn(b, 'Accept draw')).toBeVisible()
+  expect(await boardRects(p)).toEqual(aRects)
+  expect(await boardRects(b)).toEqual(bRects)
+  await btn(p, 'Cancel offer').click()
+  await btn(p, 'Resign').click()
+  await btn(p, 'Confirm resignation').click()
+  await btn(p, 'Analyze game').click()
+  expect(await boardRects(p)).toEqual(aRects)
+  await btn(p, 'Starting position').click()
+  expect(await boardRects(p)).toEqual(aRects)
+  await b.context().close()
+})
+test('compact phone boards never shift when a pocket fills and empties', async ({ page: p }) => {
+  await p.setViewportSize({ width: 340, height: 812 })
+  await p.goto('./')
+  await p.locator('.boards').scrollIntoViewIfNeeded()
+  const first = await boardRects(p)
+  for (const uci of ['e2e4', 'd7d5', 'e4d5']) {
+    await move(p, uci.slice(0, 2), uci.slice(2))
+    expect(await boardRects(p), uci).toEqual(first)
+  }
+  await move(p, 'd2', 'd4', 1)
+  await board(p, 1).getByRole('button', { name: 'Drop black pawn' }).click()
+  await square(p, 'd2', 1)
+  await expect(board(p, 1)).toHaveAttribute('data-ply', '2')
+  expect(await boardRects(p)).toEqual(first)
+})
